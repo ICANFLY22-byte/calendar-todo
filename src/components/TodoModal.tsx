@@ -93,7 +93,7 @@ export function TodoModal({
   const isRecurringEdit = mode === 'edit' && Boolean(todo && todo.repeatType !== 'none');
   const activeColorMeta = COLOR_META[color];
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) {
@@ -109,85 +109,65 @@ export function TodoModal({
       return;
     }
 
-    setSubmitting(true);
-    setError('');
-    try {
-      if (mode === 'edit' && todo && instance) {
-        const patch: UpdateTodoInput = {
-          title: trimmed,
-          date,
-          color,
-          priority,
-          note,
-          repeatType,
-          repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
-        };
+    // 0ms 乐观关闭弹窗，写入后台无感同步（失败自动回滚并 Toast 提示）
+    if (mode === 'edit' && todo && instance) {
+      const patch: UpdateTodoInput = {
+        title: trimmed,
+        date,
+        color,
+        priority,
+        note,
+        repeatType,
+        repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
+      };
 
-        if (repeatType === 'none') {
-          patch.completed = completed;
-          patch.completedDates = [];
-          patch.excludedDates = [];
-        } else {
-          const nextSet = new Set(todo.completedDates);
-          if (completed) {
-            nextSet.add(occurrenceDate);
-          } else {
-            nextSet.delete(occurrenceDate);
-          }
-          patch.completedDates = Array.from(nextSet).sort();
-        }
-
-        await onUpdate(todo.id, patch);
+      if (repeatType === 'none') {
+        patch.completed = completed;
+        patch.completedDates = [];
+        patch.excludedDates = [];
       } else {
-        await onCreate({
-          title: trimmed,
-          date,
-          color,
-          priority,
-          note,
-          repeatType,
-          repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
-        });
+        const nextSet = new Set(todo.completedDates);
+        if (completed) {
+          nextSet.add(occurrenceDate);
+        } else {
+          nextSet.delete(occurrenceDate);
+        }
+        patch.completedDates = Array.from(nextSet).sort();
       }
+
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败，请重试');
-    } finally {
-      setSubmitting(false);
+      void onUpdate(todo.id, patch).catch(() => {});
+    } else {
+      onClose();
+      void onCreate({
+        title: trimmed,
+        date,
+        color,
+        priority,
+        note,
+        repeatType,
+        repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
+      }).catch(() => {});
     }
   };
 
-  const handleDeleteSeries = async () => {
+  const handleDeleteSeries = () => {
     if (!todo || submitting) return;
     setSubmitting(true);
-    setError('');
-    try {
-      await onDelete(todo.id);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '删除失败，请重试');
-    } finally {
-      setSubmitting(false);
-    }
+    onClose();
+    void onDelete(todo.id).catch(() => {});
   };
 
-  const handleDeleteTodayOnly = async () => {
+  const handleDeleteTodayOnly = () => {
     if (!todo || submitting) return;
     setSubmitting(true);
-    setError('');
-    try {
-      await onExcludeOccurrence(todo, occurrenceDate);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '删除当天记录失败，请重试');
-    } finally {
-      setSubmitting(false);
-    }
+    onClose();
+    void onExcludeOccurrence(todo, occurrenceDate).catch(() => {});
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div

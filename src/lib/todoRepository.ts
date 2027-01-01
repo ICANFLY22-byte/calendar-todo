@@ -12,7 +12,46 @@ import { isTodoRelevantToRange } from './recurrence';
 import { getSupabaseClient } from './supabase';
 
 export const LOCAL_TODOS_STORAGE_KEY = 'caltodo_local_todos';
+const CLOUD_CACHE_PREFIX = 'caltodo_cloud_cache_v1:';
 const LOCAL_USER_ID = 'local-user';
+
+function getCloudCacheKey(userId: string): string {
+  return `${CLOUD_CACHE_PREFIX}${userId}`;
+}
+
+export function readCachedCloudTodos(userId: string): TodoItem[] | null {
+  try {
+    const raw = localStorage.getItem(getCloudCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((item): item is Partial<TodoItem> & { id: string; title: string; date: string } =>
+        Boolean(item && typeof item === 'object' && item.id && item.title && item.date)
+      )
+      .map(normalizeTodoItem);
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedCloudTodos(userId: string, items: TodoItem[]): void {
+  try {
+    // 仅持久化已完成服务端落库的记录，避免刷新后留下临时 temp- ID
+    const persistable = items.filter((item) => !item.id.startsWith('temp-'));
+    localStorage.setItem(getCloudCacheKey(userId), JSON.stringify(persistable));
+  } catch {
+    // 忽略配额不足等存储异常
+  }
+}
+
+export function clearCachedCloudTodos(userId: string): void {
+  try {
+    localStorage.removeItem(getCloudCacheKey(userId));
+  } catch {
+    // 忽略存储异常
+  }
+}
 
 const VALID_REPEAT_TYPES: readonly RepeatType[] = [
   'none',
@@ -265,6 +304,29 @@ export function deleteLocalTodo(id: string): void {
   const all = readLocalTodosInternal();
   const next = all.filter((item) => item.id !== id);
   writeLocalTodosInternal(next);
+}
+
+export async function fetchAllTodos(userId: string | null): Promise<TodoItem[]> {
+  if (!userId) {
+    return getLocalTodos();
+  }
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase 未配置');
+  }
+
+  const { data, error } = await client
+    .from('todos')
+    .select('*')
+    .eq('user_id', userId)
+    .order('date', { ascending: true })
+    .order('created_at', { ascending: true })
+    .limit(2000);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  return (data as DbTodoRow[]).map(mapRowToTodo);
 }
 
 export async function fetchTodosByRange(

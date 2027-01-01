@@ -8,6 +8,7 @@ import {
   isSupabaseConfigured,
   saveRuntimeSupabaseConfig,
 } from '../lib/supabase';
+import { clearCachedCloudTodos } from '../lib/todoRepository';
 
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
@@ -107,10 +108,14 @@ export function useAuth() {
 
   const signOut = useCallback(async () => {
     const client = getSupabaseClient();
+    const uid = session?.user?.id;
+    if (uid) {
+      clearCachedCloudTodos(uid);
+    }
     if (!client) return;
     const { error } = await client.auth.signOut();
     if (error) throw new Error(translateAuthError(error.message));
-  }, []);
+  }, [session?.user?.id]);
 
   const updateCloudConfig = useCallback((url: string, anonKey: string) => {
     const next = saveRuntimeSupabaseConfig(url, anonKey);

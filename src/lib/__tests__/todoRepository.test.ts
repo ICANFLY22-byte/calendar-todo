@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearLocalTodos,
+  clearCachedCloudTodos,
   createLocalTodo,
   deleteLocalTodo,
+  fetchAllTodos,
   getLocalTodos,
   getLocalTodosByRange,
   LOCAL_TODOS_STORAGE_KEY,
+  readCachedCloudTodos,
   updateLocalTodo,
+  writeCachedCloudTodos,
 } from '../todoRepository';
 
 describe('todoRepository (local mode)', () => {
@@ -78,5 +82,23 @@ describe('todoRepository (local mode)', () => {
     expect(normalized[0].priority).toBe('none');
     expect(normalized[0].repeatType).toBe('none');
     expect(normalized[0].completedDates).toEqual([]);
+  });
+
+  it('persists, reads, filters out temp ids, and clears cloud SWR cache', async () => {
+    clearLocalTodos();
+    const real = createLocalTodo({ title: '云端已落库', date: '2027-01-01', priority: 'high' });
+    const tempItem = { ...real, id: 'temp-12345', title: '临时未落库' };
+
+    writeCachedCloudTodos('user-1', [real, tempItem]);
+    const cached = readCachedCloudTodos('user-1');
+    expect(cached).not.toBeNull();
+    expect(cached?.length).toBe(1);
+    expect(cached?.[0].title).toBe('云端已落库');
+
+    const localAll = await fetchAllTodos(null);
+    expect(localAll.length).toBe(1);
+
+    clearCachedCloudTodos('user-1');
+    expect(readCachedCloudTodos('user-1')).toBeNull();
   });
 });

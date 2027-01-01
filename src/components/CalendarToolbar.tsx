@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { TodoPriority } from '../types/todo';
 import { formatMonthTitle } from '../lib/dateUtils';
@@ -51,7 +52,7 @@ const FILTER_CHIPS: readonly {
   },
 ];
 
-export function CalendarToolbar({
+export const CalendarToolbar = memo(function CalendarToolbar({
   year,
   month,
   monthTotal,
@@ -149,4 +150,4 @@ export function CalendarToolbar({
       </div>
     </div>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Check, Plus, Repeat } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { WEEKDAY_HEADERS, type CalendarDay } from '../lib/dateUtils';
@@ -17,7 +18,7 @@ interface DesktopCalendarGridProps {
 
 const MAX_VISIBLE_BARS = 3;
 
-export function DesktopCalendarGrid({
+export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
   days,
   selectedDate,
   sidebarOpen,
@@ -230,4 +231,4 @@ export function DesktopCalendarGrid({
       </div>
     </div>
   );
-}
+});

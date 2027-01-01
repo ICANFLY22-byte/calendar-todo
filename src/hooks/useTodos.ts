@@ -9,16 +9,17 @@ import type {
 import {
   excludeOccurrenceDate,
   expandTodosForRange,
-  isTodoRelevantToRange,
   toggleOccurrenceCompleted,
 } from '../lib/recurrence';
 import {
   createTodo,
   deleteTodo,
-  fetchTodosByRange,
+  fetchAllTodos,
   importLocalTodosToCloud,
+  readCachedCloudTodos,
   subscribeTodos,
   updateTodo,
+  writeCachedCloudTodos,
 } from '../lib/todoRepository';
 
 interface UseTodosOptions {
@@ -30,12 +31,16 @@ interface UseTodosOptions {
   onSuccess?: (message: string) => void;
 }
 
-const FOCUS_REFRESH_THROTTLE_MS = 5000;
+const FOCUS_REFRESH_THROTTLE_MS = 10000;
 
 function sortTodos(items: TodoItem[]): TodoItem[] {
   return [...items].sort((a, b) =>
     a.date === b.date ? a.createdAt.localeCompare(b.createdAt) : a.date.localeCompare(b.date)
   );
+}
+
+function isTempId(id: string): boolean {
+  return id.startsWith('temp-');
 }
 
 export function useTodos({
@@ -46,21 +51,37 @@ export function useTodos({
   onError,
   onSuccess,
 }: UseTodosOptions) {
-  const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [todos, setTodos] = useState<TodoItem[]>(() => {
+    if (!enabled) return [];
+    if (userId) return readCachedCloudTodos(userId) ?? [];
+    return [];
+  });
+  const [loading, setLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(userId ? 'syncing' : 'local');
 
-  const todosRef = useRef<TodoItem[]>([]);
-  const rangeRef = useRef({ startDate, endDate });
+  const todosRef = useRef<TodoItem[]>(todos);
   const callbacksRef = useRef({ onError, onSuccess });
   const requestIdRef = useRef(0);
   const lastFocusRefreshRef = useRef(0);
 
+  // 竞态安全映射：允许用户在刚新增的 temp 待办上立刻勾选/编辑/删除（0ms）
+  const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
+  const tempToRealIdRef = useRef<Map<string, string>>(new Map());
+  const deletedTempIdsRef = useRef<Set<string>>(new Set());
+
   todosRef.current = todos;
-  rangeRef.current = { startDate, endDate };
   callbacksRef.current = { onError, onSuccess };
 
-  const loadTodos = useCallback(
+  const persistCloudCache = useCallback(
+    (next: TodoItem[]) => {
+      if (userId) {
+        writeCachedCloudTodos(userId, next);
+      }
+    },
+    [userId]
+  );
+
+  const loadAll = useCallback(
     async (silent = false) => {
       const reqId = ++requestIdRef.current;
 
@@ -69,6 +90,15 @@ export function useTodos({
         setLoading(false);
         return;
       }
+
+      // SWR：云端模式下先用本地缓存瞬间上屏（0ms），后台静默拉取最新全量数据
+      if (userId && !silent) {
+        const cached = readCachedCloudTodos(userId);
+        if (cached && cached.length > 0) {
+          setTodos(sortTodos(cached));
+        }
+      }
+
       if (!silent) {
         setLoading(true);
       }
@@ -79,10 +109,11 @@ export function useTodos({
       }
 
       try {
-        const items = await fetchTodosByRange(startDate, endDate, userId);
-        // 丢弃已过期的并发请求响应（防止快速翻月时旧数据覆盖新月份）
+        const items = await fetchAllTodos(userId);
         if (reqId !== requestIdRef.current) return;
-        setTodos(sortTodos(items));
+        const sorted = sortTodos(items);
+        setTodos(sorted);
+        persistCloudCache(sorted);
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
         if (reqId !== requestIdRef.current) return;
@@ -101,48 +132,50 @@ export function useTodos({
         }
       }
     },
-    [startDate, endDate, userId, enabled]
+    [userId, enabled, persistCloudCache]
   );
 
-  const loadTodosRef = useRef(loadTodos);
-  loadTodosRef.current = loadTodos;
+  const loadAllRef = useRef(loadAll);
+  loadAllRef.current = loadAll;
 
+  // 仅在 userId / enabled 变化时拉取（翻月、翻周完全走内存，0 网络延迟）
   useEffect(() => {
-    void loadTodos(false);
-  }, [loadTodos]);
+    void loadAll(false);
+  }, [loadAll]);
 
-  // 云端模式：稳定保持单条 Realtime WebSocket 连接（不随翻月反复断开重连）
+  // 云端模式：单条持久 WebSocket 实时订阅
   useEffect(() => {
     if (!enabled || !userId) return;
 
     const unsubscribe = subscribeTodos(
       userId,
       (event) => {
-        const { startDate: start, endDate: end } = rangeRef.current;
         if (event.eventType === 'INSERT' && event.newItem) {
           const item = event.newItem;
-          if (!isTodoRelevantToRange(item, start, end)) return;
           setTodos((prev) => {
-            if (prev.some((t) => t.id === item.id)) {
-              return sortTodos(prev.map((t) => (t.id === item.id ? item : t)));
-            }
-            return sortTodos([...prev, item]);
+            const exists = prev.some((t) => t.id === item.id);
+            const next = exists
+              ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
+              : sortTodos([...prev, item]);
+            persistCloudCache(next);
+            return next;
           });
         } else if (event.eventType === 'UPDATE' && event.newItem) {
           const item = event.newItem;
-          const relevant = isTodoRelevantToRange(item, start, end);
           setTodos((prev) => {
             const exists = prev.some((t) => t.id === item.id);
-            if (!relevant) {
-              return exists ? prev.filter((t) => t.id !== item.id) : prev;
-            }
-            if (exists) {
-              return sortTodos(prev.map((t) => (t.id === item.id ? item : t)));
-            }
-            return sortTodos([...prev, item]);
+            const next = exists
+              ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
+              : sortTodos([...prev, item]);
+            persistCloudCache(next);
+            return next;
           });
         } else if (event.eventType === 'DELETE' && event.oldId) {
-          setTodos((prev) => prev.filter((t) => t.id !== event.oldId));
+          setTodos((prev) => {
+            const next = prev.filter((t) => t.id !== event.oldId);
+            persistCloudCache(next);
+            return next;
+          });
         }
       },
       (status) => {
@@ -159,11 +192,11 @@ export function useTodos({
       const now = Date.now();
       if (now - lastFocusRefreshRef.current < FOCUS_REFRESH_THROTTLE_MS) return;
       lastFocusRefreshRef.current = now;
-      void loadTodosRef.current(true);
+      void loadAllRef.current(true);
     };
     const handleOnline = () => {
       lastFocusRefreshRef.current = Date.now();
-      void loadTodosRef.current(true);
+      void loadAllRef.current(true);
     };
     const handleOffline = () => {
       setSyncStatus('offline');
@@ -181,8 +214,9 @@ export function useTodos({
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [enabled, userId]);
+  }, [enabled, userId, persistCloudCache]);
 
+  // 纯内存按当前月历视口展开（< 0.5ms，翻月/翻周 0ms 瞬切）
   const instances = useMemo(
     () => expandTodosForRange(todos, startDate, endDate),
     [todos, startDate, endDate]
@@ -200,6 +234,19 @@ export function useTodos({
     }
     return map;
   }, [instances]);
+
+  const resolveRealId = useCallback(async (id: string): Promise<string | null> => {
+    if (!isTempId(id)) return id;
+    const mapped = tempToRealIdRef.current.get(id);
+    if (mapped) return mapped;
+    const pending = pendingCreatesRef.current.get(id);
+    if (!pending) return null;
+    try {
+      return await pending;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const addTodo = useCallback(
     async (input: CreateTodoInput) => {
@@ -222,35 +269,57 @@ export function useTodos({
         createdAt: now,
         updatedAt: now,
       };
-      const relevant = isTodoRelevantToRange(
-        optimistic,
-        rangeRef.current.startDate,
-        rangeRef.current.endDate
-      );
 
-      if (relevant) {
-        setTodos((prev) => sortTodos([...prev, optimistic]));
-      }
+      // 0ms 立即更新 UI
+      setTodos((prev) => sortTodos([...prev, optimistic]));
       if (userId) setSyncStatus('syncing');
 
+      const createPromise = createTodo(input, userId);
+      pendingCreatesRef.current.set(
+        tempId,
+        createPromise.then((created) => created.id)
+      );
+
       try {
-        const created = await createTodo(input, userId);
+        const created = await createPromise;
+        tempToRealIdRef.current.set(tempId, created.id);
+        pendingCreatesRef.current.delete(tempId);
+
+        if (deletedTempIdsRef.current.has(tempId)) {
+          deletedTempIdsRef.current.delete(tempId);
+          return created;
+        }
+
         setTodos((prev) => {
-          const filtered = prev.filter((t) => t.id !== tempId && t.id !== created.id);
-          if (
-            isTodoRelevantToRange(
-              created,
-              rangeRef.current.startDate,
-              rangeRef.current.endDate
-            )
-          ) {
-            return sortTodos([...filtered, created]);
-          }
-          return sortTodos(filtered);
+          const tempItem = prev.find((t) => t.id === tempId);
+          const merged: TodoItem = tempItem
+            ? {
+                ...created,
+                // 若用户在写入完成前又改过这条 temp 记录，保留其最新本地编辑状态
+                title: tempItem.title,
+                date: tempItem.date,
+                color: tempItem.color,
+                priority: tempItem.priority,
+                note: tempItem.note,
+                completed: tempItem.completed,
+                repeatType: tempItem.repeatType,
+                repeatEndDate: tempItem.repeatEndDate,
+                completedDates: tempItem.completedDates,
+                excludedDates: tempItem.excludedDates,
+              }
+            : created;
+          const next = sortTodos([
+            ...prev.filter((t) => t.id !== tempId && t.id !== created.id),
+            merged,
+          ]);
+          persistCloudCache(next);
+          return next;
         });
         setSyncStatus(userId ? 'synced' : 'local');
         return created;
       } catch (err) {
+        pendingCreatesRef.current.delete(tempId);
+        deletedTempIdsRef.current.delete(tempId);
         setTodos((prev) => prev.filter((t) => t.id !== tempId));
         setSyncStatus(userId ? 'error' : 'local');
         const msg = err instanceof Error ? err.message : '添加待办失败';
@@ -258,7 +327,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId]
+    [userId, persistCloudCache]
   );
 
   const editTodo = useCallback(
@@ -266,7 +335,7 @@ export function useTodos({
       const previousItem = todosRef.current.find((t) => t.id === id);
       if (previousItem) {
         const nextRepeatType = patch.repeatType ?? previousItem.repeatType;
-        const next: TodoItem = {
+        const nextItem: TodoItem = {
           ...previousItem,
           ...patch,
           title: patch.title !== undefined ? patch.title.trim() : previousItem.title,
@@ -280,45 +349,36 @@ export function useTodos({
                 : previousItem.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
-        const relevant = isTodoRelevantToRange(
-          next,
-          rangeRef.current.startDate,
-          rangeRef.current.endDate
-        );
+        // 0ms 立即更新 UI 与本地缓存
         setTodos((prev) => {
-          if (!relevant) return prev.filter((t) => t.id !== id);
-          return sortTodos(prev.map((t) => (t.id === id ? next : t)));
+          const next = sortTodos(prev.map((t) => (t.id === id ? nextItem : t)));
+          persistCloudCache(next);
+          return next;
         });
       }
       if (userId) setSyncStatus('syncing');
 
       try {
-        const updated = await updateTodo(id, patch, userId);
+        const realId = await resolveRealId(id);
+        if (!realId) return undefined;
+        const updated = await updateTodo(realId, patch, userId);
         setTodos((prev) => {
-          const relevant = isTodoRelevantToRange(
-            updated,
-            rangeRef.current.startDate,
-            rangeRef.current.endDate
+          const next = sortTodos(
+            prev.some((t) => t.id === updated.id)
+              ? prev.map((t) => (t.id === updated.id ? updated : t))
+              : [...prev.filter((t) => t.id !== id), updated]
           );
-          if (!relevant) return prev.filter((t) => t.id !== updated.id);
-          const exists = prev.some((t) => t.id === updated.id);
-          return exists
-            ? sortTodos(prev.map((t) => (t.id === updated.id ? updated : t)))
-            : sortTodos([...prev, updated]);
+          persistCloudCache(next);
+          return next;
         });
         setSyncStatus(userId ? 'synced' : 'local');
         return updated;
       } catch (err) {
-        // 按单条记录精确回滚，避免并发编辑时覆盖其他任务
         if (previousItem) {
           setTodos((prev) => {
-            const relevant = isTodoRelevantToRange(
-              previousItem,
-              rangeRef.current.startDate,
-              rangeRef.current.endDate
-            );
-            const filtered = prev.filter((t) => t.id !== id);
-            return relevant ? sortTodos([...filtered, previousItem]) : sortTodos(filtered);
+            const next = sortTodos([...prev.filter((t) => t.id !== id), previousItem]);
+            persistCloudCache(next);
+            return next;
           });
         }
         setSyncStatus(userId ? 'error' : 'local');
@@ -327,7 +387,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId]
+    [userId, persistCloudCache, resolveRealId]
   );
 
   const toggleTodo = useCallback(
@@ -350,17 +410,33 @@ export function useTodos({
   const removeTodo = useCallback(
     async (id: string) => {
       const removedItem = todosRef.current.find((t) => t.id === id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
+      if (isTempId(id)) {
+        deletedTempIdsRef.current.add(id);
+      }
+
+      // 0ms 立即移除并更新缓存
+      setTodos((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        persistCloudCache(next);
+        return next;
+      });
       if (userId) setSyncStatus('syncing');
 
       try {
-        await deleteTodo(id, userId);
+        const realId = await resolveRealId(id);
+        if (!realId) {
+          setSyncStatus(userId ? 'synced' : 'local');
+          return;
+        }
+        await deleteTodo(realId, userId);
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
         if (removedItem) {
           setTodos((prev) => {
             if (prev.some((t) => t.id === removedItem.id)) return prev;
-            return sortTodos([...prev, removedItem]);
+            const next = sortTodos([...prev, removedItem]);
+            persistCloudCache(next);
+            return next;
           });
         }
         setSyncStatus(userId ? 'error' : 'local');
@@ -369,7 +445,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId]
+    [userId, persistCloudCache, resolveRealId]
   );
 
   const migrateLocalToCloud = useCallback(async () => {
@@ -377,7 +453,7 @@ export function useTodos({
     setSyncStatus('syncing');
     try {
       const count = await importLocalTodosToCloud(userId);
-      await loadTodosRef.current(true);
+      await loadAllRef.current(true);
       if (count > 0) {
         callbacksRef.current.onSuccess?.(`已将 ${count} 条本地待办导入云端`);
       } else {
@@ -392,13 +468,17 @@ export function useTodos({
     }
   }, [userId]);
 
+  const refresh = useCallback(() => {
+    void loadAllRef.current(true);
+  }, []);
+
   return {
     todos,
     instances,
     instancesByDate,
     loading,
     syncStatus,
-    refresh: () => loadTodosRef.current(true),
+    refresh,
     addTodo,
     editTodo,
     toggleTodo,

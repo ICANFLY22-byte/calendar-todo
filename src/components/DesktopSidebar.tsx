@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { memo, useState, type FormEvent } from 'react';
 import {
   CalendarCheck,
   Check,
@@ -35,7 +35,7 @@ interface DesktopSidebarProps {
   onToggleTodo: (instance: CalendarTodoInstance) => void;
 }
 
-export function DesktopSidebar({
+export const DesktopSidebar = memo(function DesktopSidebar({
   todayKey,
   selectedDate,
   monthTotal,
@@ -320,4 +320,4 @@ export function DesktopSidebar({
       </section>
     </aside>
   );
-}
+});

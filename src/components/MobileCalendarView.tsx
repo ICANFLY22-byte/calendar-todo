@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { memo, useMemo, useState, type FormEvent } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
@@ -77,7 +77,7 @@ const MOBILE_FILTER_CHIPS: readonly {
   },
 ];
 
-export function MobileCalendarView({
+export const MobileCalendarView = memo(function MobileCalendarView({
   days,
   year,
   month,
@@ -587,4 +587,4 @@ export function MobileCalendarView({
       </nav>
     </div>
   );
-}
+});

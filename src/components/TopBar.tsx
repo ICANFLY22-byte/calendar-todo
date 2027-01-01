@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   CalendarCheck2,
   Check,
@@ -54,7 +54,7 @@ const SYNC_BADGE_MAP: Record<SyncStatus, { label: string; className: string }> =
   },
 };
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   syncStatus,
   userEmail,
   skin,
@@ -234,4 +234,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

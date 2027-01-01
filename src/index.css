@@ -9,10 +9,10 @@
     --app-bg: #f4f6fb;
     --app-aura-1: rgba(56, 189, 248, 0.14);
     --app-aura-2: rgba(16, 185, 129, 0.1);
-    --surface-panel: rgba(255, 255, 255, 0.78);
-    --surface-card: rgba(255, 255, 255, 0.9);
+    --surface-panel: rgba(255, 255, 255, 0.94);
+    --surface-card: rgba(255, 255, 255, 0.96);
     --surface-elevated: #ffffff;
-    --surface-muted: rgba(241, 245, 249, 0.72);
+    --surface-muted: rgba(241, 245, 249, 0.85);
     --border-soft: rgba(15, 23, 42, 0.08);
     --border-strong: rgba(15, 23, 42, 0.14);
     --text-primary: #111827;
@@ -26,10 +26,10 @@
     --app-bg: #eff7f3;
     --app-aura-1: rgba(16, 185, 129, 0.15);
     --app-aura-2: rgba(20, 184, 166, 0.12);
-    --surface-panel: rgba(250, 254, 252, 0.82);
-    --surface-card: rgba(255, 255, 255, 0.92);
+    --surface-panel: rgba(250, 254, 252, 0.95);
+    --surface-card: rgba(255, 255, 255, 0.96);
     --surface-elevated: #fcfffd;
-    --surface-muted: rgba(226, 242, 234, 0.65);
+    --surface-muted: rgba(226, 242, 234, 0.82);
     --border-soft: rgba(6, 78, 59, 0.09);
     --border-strong: rgba(6, 78, 59, 0.15);
     --text-primary: #0f281f;
@@ -44,10 +44,10 @@
     --app-bg: #0c0e13;
     --app-aura-1: rgba(16, 185, 129, 0.13);
     --app-aura-2: rgba(56, 189, 248, 0.08);
-    --surface-panel: rgba(20, 23, 31, 0.82);
-    --surface-card: rgba(18, 21, 28, 0.86);
+    --surface-panel: rgba(18, 21, 29, 0.95);
+    --surface-card: rgba(18, 21, 29, 0.94);
     --surface-elevated: #171a22;
-    --surface-muted: rgba(12, 14, 19, 0.65);
+    --surface-muted: rgba(12, 14, 19, 0.8);
     --border-soft: rgba(255, 255, 255, 0.075);
     --border-strong: rgba(255, 255, 255, 0.13);
     --text-primary: #f1f5f9;
@@ -61,10 +61,10 @@
     --app-bg: #0d0d16;
     --app-aura-1: rgba(139, 92, 246, 0.17);
     --app-aura-2: rgba(236, 72, 153, 0.09);
-    --surface-panel: rgba(22, 20, 36, 0.82);
-    --surface-card: rgba(20, 18, 33, 0.86);
+    --surface-panel: rgba(20, 18, 34, 0.95);
+    --surface-card: rgba(20, 18, 33, 0.94);
     --surface-elevated: #1a172b;
-    --surface-muted: rgba(13, 12, 22, 0.65);
+    --surface-muted: rgba(13, 12, 22, 0.8);
     --border-soft: rgba(216, 180, 254, 0.11);
     --border-strong: rgba(216, 180, 254, 0.18);
     --text-primary: #f3f0ff;
@@ -97,6 +97,14 @@
     -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
   }
+  /* 消除手机端 300ms 点击延迟 */
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
 }
 
 /* 氛围感双极光背景层 */
@@ -107,18 +115,15 @@
     radial-gradient(54% 46% at 94% 104%, var(--app-aura-2) 0%, transparent 64%);
 }
 
+/* 移除常驻 backdrop-filter 模糊滤镜，Android WebView 与低配 GPU 稳定 60-120fps */
 .surface-panel {
   background-color: var(--surface-panel);
   border-color: var(--border-soft);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
 }
 
 .surface-card {
   background-color: var(--surface-card);
   border-color: var(--border-soft);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .surface-elevated {
@@ -166,11 +171,13 @@
 }
 
 .animate-modal-in {
-  animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: modalIn 0.13s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadeIn 0.11s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
 }
 
 /* 细滚动条 */

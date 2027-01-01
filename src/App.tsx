@@ -17,21 +17,18 @@ import { CalendarToolbar } from './components/CalendarToolbar';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopCalendarGrid } from './components/DesktopCalendarGrid';
 import { MobileCalendarView } from './components/MobileCalendarView';
+import { TodoModal } from './components/TodoModal';
+import { DayDetailModal } from './components/DayDetailModal';
 import { AuthScreen } from './components/AuthScreen';
 
-// 按需懒加载非首屏弹窗，缩短 PC 与手机冷启动解析耗时
-const TodoModal = lazy(() =>
-  import('./components/TodoModal').then((m) => ({ default: m.TodoModal }))
-);
-const DayDetailModal = lazy(() =>
-  import('./components/DayDetailModal').then((m) => ({ default: m.DayDetailModal }))
-);
-const CloudSettingsModal = lazy(() =>
-  import('./components/CloudSettingsModal').then((m) => ({ default: m.CloudSettingsModal }))
-);
-const UpdateModal = lazy(() =>
-  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
-);
+// 设置与更新弹窗低频使用，懒加载 + 空闲预加载，首屏更轻、打开同样零等待
+const loadCloudSettingsModal = () =>
+  import('./components/CloudSettingsModal').then((m) => ({ default: m.CloudSettingsModal }));
+const loadUpdateModal = () =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }));
+
+const CloudSettingsModal = lazy(loadCloudSettingsModal);
+const UpdateModal = lazy(loadUpdateModal);
 
 interface ToastState {
   type: 'ok' | 'err';
@@ -42,6 +39,15 @@ export default function App() {
   const { skin, setSkin, isDark, toggleTheme } = useTheme();
   const auth = useAuth();
   const appUpdate = useAppUpdate();
+
+  // 空闲时预热低频弹窗 chunk，点击设置/升级按钮 0ms 弹出
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadCloudSettingsModal();
+      void loadUpdateModal();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // 响应跨零点日期变化，保证长开窗口始终高亮真实「今天」
   const [todayKey, setTodayKey] = useState<string>(() => getTodayKey());
@@ -136,6 +142,11 @@ export default function App() {
     return map;
   }, [priorityFilter, todosState.instancesByDate, visibleInstances]);
 
+  const selectedItems = useMemo(
+    () => visibleInstancesByDate.get(selectedDate) ?? [],
+    [visibleInstancesByDate, selectedDate]
+  );
+
   const monthPrefix = getMonthPrefix(view.year, view.month);
   const { monthTotal, monthCompleted, highPriorityPending, todayPending, recurringCount } =
     useMemo(() => {
@@ -202,17 +213,56 @@ export default function App() {
     setTodoModal({ open: true, mode: 'create', dateKey, instance: null });
   }, []);
 
+  const handleOpenAddSelected = useCallback(() => {
+    openCreateModal(selectedDate);
+  }, [openCreateModal, selectedDate]);
+
   const openEditModal = useCallback((instance: CalendarTodoInstance) => {
     setSelectedDate(instance.occurrenceDate);
     setTodoModal({ open: true, mode: 'edit', dateKey: instance.occurrenceDate, instance });
   }, []);
 
+  const handleToggleTodo = useCallback(
+    (instance: CalendarTodoInstance) => {
+      void todosState.toggleTodo(instance);
+    },
+    [todosState.toggleTodo]
+  );
+
   const handleQuickAdd = useCallback(
     async (dateKey: string, title: string) => {
       await todosState.addTodo({ title, date: dateKey, color: 'emerald' });
     },
-    [todosState]
+    [todosState.addTodo]
   );
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarOpen((v) => !v);
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setSettingsOpen(true);
+  }, []);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+  }, []);
+
+  const handleToggleHighFilter = useCallback(() => {
+    setPriorityFilter((prev) => (prev === 'high' ? 'all' : 'high'));
+  }, []);
+
+  const handleOpenDayDetail = useCallback((dateKey: string) => {
+    setDayDetailDate(dateKey);
+  }, []);
+
+  const handleCloseTodoModal = useCallback(() => {
+    setTodoModal((prev) => ({ ...prev, open: false }));
+  }, []);
+
+  const handleCheckUpdateManual = useCallback(() => {
+    void appUpdate.checkForUpdates({ manual: true });
+  }, [appUpdate.checkForUpdates]);
 
   // PC 端快捷操作：N 新建 / T 回到今天 / [ 上月 / ] 下月
   const anyModalOpen =
@@ -280,7 +330,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onSignIn={auth.signIn}
           onSignUp={auth.signUp}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={handleOpenSettings}
           onUseLocalPreview={auth.enterLocalPreview}
         />
         <Suspense fallback={null}>
@@ -294,9 +344,9 @@ export default function App() {
               availableUpdate={appUpdate.availableUpdate}
               checkingUpdate={appUpdate.checking}
               updateMessage={appUpdate.checkMessage}
-              onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+              onCheckUpdate={handleCheckUpdateManual}
               onOpenUpdate={appUpdate.openUpdateModal}
-              onClose={() => setSettingsOpen(false)}
+              onClose={handleCloseSettings}
               onSaveConfig={auth.updateCloudConfig}
               onDisconnect={auth.disconnectCloud}
               onSignOut={auth.signOut}
@@ -326,9 +376,9 @@ export default function App() {
         sidebarOpen={sidebarOpen}
         hasUpdate={Boolean(appUpdate.availableUpdate)}
         onSelectSkin={setSkin}
-        onToggleSidebar={() => setSidebarOpen((v) => !v)}
-        onOpenAdd={() => openCreateModal(selectedDate)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onToggleSidebar={handleToggleSidebar}
+        onOpenAdd={handleOpenAddSelected}
+        onOpenSettings={handleOpenSettings}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -341,16 +391,14 @@ export default function App() {
             todayPending={todayPending}
             highPriorityPending={highPriorityPending}
             recurringCount={recurringCount}
-            selectedItems={visibleInstancesByDate.get(selectedDate) ?? []}
+            selectedItems={selectedItems}
             priorityFilter={priorityFilter}
             onJumpToday={handleGoToday}
-            onToggleHighFilter={() =>
-              setPriorityFilter((prev) => (prev === 'high' ? 'all' : 'high'))
-            }
+            onToggleHighFilter={handleToggleHighFilter}
             onQuickAdd={handleQuickAdd}
             onOpenCreateModal={openCreateModal}
             onEditTodo={openEditModal}
-            onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+            onToggleTodo={handleToggleTodo}
           />
         )}
 
@@ -366,7 +414,7 @@ export default function App() {
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
             onGoToday={handleGoToday}
-            onRefresh={() => void todosState.refresh()}
+            onRefresh={todosState.refresh}
           />
 
           <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -378,8 +426,8 @@ export default function App() {
               onSelectDate={handleSelectDate}
               onCellDoubleClick={openCreateModal}
               onEditTodo={openEditModal}
-              onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
-              onOpenDayDetail={(dateKey) => setDayDetailDate(dateKey)}
+              onToggleTodo={handleToggleTodo}
+              onOpenDayDetail={handleOpenDayDetail}
             />
 
             <MobileCalendarView
@@ -400,42 +448,38 @@ export default function App() {
               onQuickAdd={handleQuickAdd}
               onOpenCreateModal={openCreateModal}
               onEditTodo={openEditModal}
-              onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+              onToggleTodo={handleToggleTodo}
             />
           </main>
         </div>
       </div>
 
+      <TodoModal
+        open={todoModal.open}
+        mode={todoModal.mode}
+        initialDate={todoModal.dateKey}
+        instance={todoModal.instance}
+        onClose={handleCloseTodoModal}
+        onCreate={todosState.addTodo}
+        onUpdate={todosState.editTodo}
+        onDelete={todosState.removeTodo}
+        onExcludeOccurrence={todosState.excludeTodoOccurrence}
+      />
+
+      <DayDetailModal
+        open={dayDetailDate !== null}
+        dateKey={dayDetailDate ?? selectedDate}
+        items={dayDetailDate ? (visibleInstancesByDate.get(dayDetailDate) ?? []) : []}
+        onClose={() => setDayDetailDate(null)}
+        onQuickAdd={handleQuickAdd}
+        onEditTodo={(instance) => {
+          setDayDetailDate(null);
+          openEditModal(instance);
+        }}
+        onToggleTodo={handleToggleTodo}
+      />
+
       <Suspense fallback={null}>
-        {todoModal.open && (
-          <TodoModal
-            open={todoModal.open}
-            mode={todoModal.mode}
-            initialDate={todoModal.dateKey}
-            instance={todoModal.instance}
-            onClose={() => setTodoModal((prev) => ({ ...prev, open: false }))}
-            onCreate={todosState.addTodo}
-            onUpdate={todosState.editTodo}
-            onDelete={todosState.removeTodo}
-            onExcludeOccurrence={todosState.excludeTodoOccurrence}
-          />
-        )}
-
-        {dayDetailDate !== null && (
-          <DayDetailModal
-            open={dayDetailDate !== null}
-            dateKey={dayDetailDate}
-            items={visibleInstancesByDate.get(dayDetailDate) ?? []}
-            onClose={() => setDayDetailDate(null)}
-            onQuickAdd={handleQuickAdd}
-            onEditTodo={(instance) => {
-              setDayDetailDate(null);
-              openEditModal(instance);
-            }}
-            onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
-          />
-        )}
-
         {settingsOpen && (
           <CloudSettingsModal
             open={settingsOpen}
@@ -446,9 +490,9 @@ export default function App() {
             availableUpdate={appUpdate.availableUpdate}
             checkingUpdate={appUpdate.checking}
             updateMessage={appUpdate.checkMessage}
-            onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+            onCheckUpdate={handleCheckUpdateManual}
             onOpenUpdate={appUpdate.openUpdateModal}
-            onClose={() => setSettingsOpen(false)}
+            onClose={handleCloseSettings}
             onSaveConfig={auth.updateCloudConfig}
             onDisconnect={auth.disconnectCloud}
             onSignOut={auth.signOut}
@@ -470,10 +514,10 @@ export default function App() {
       {toast && (
         <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 px-4">
           <div
-            className={`animate-fade-in rounded-xl border px-4 py-2 text-[13px] font-medium shadow-xl backdrop-blur-md ${
+            className={`animate-fade-in rounded-xl border px-4 py-2 text-[13px] font-medium shadow-xl ${
               toast.type === 'err'
-                ? 'border-rose-400/40 bg-rose-50/95 text-rose-700 dark:bg-[#2a171c]/95 dark:text-rose-200'
-                : 'border-emerald-400/40 bg-emerald-50/95 text-emerald-800 dark:bg-[#132920]/95 dark:text-emerald-200'
+                ? 'border-rose-400/40 bg-rose-50 text-rose-700 dark:bg-[#2a171c] dark:text-rose-200'
+                : 'border-emerald-400/40 bg-emerald-50 text-emerald-800 dark:bg-[#132920] dark:text-emerald-200'
             }`}
           >
             {toast.text}
