@@ -49,6 +49,41 @@ export function addMonths(
   return { year: d.getFullYear(), month: d.getMonth() };
 }
 
+export function addDays(dateKey: string, delta: number): string {
+  const date = parseDateKey(dateKey);
+  date.setDate(date.getDate() + delta);
+  return formatDateKey(date);
+}
+
+/**
+ * 生成包含指定日期的「星期一至星期日」单行周历（7 格）
+ */
+export function getWeekStripDays(
+  anchorDateKey: string,
+  todayKey: string = getTodayKey()
+): CalendarDay[] {
+  const anchor = parseDateKey(anchorDateKey);
+  const anchorYear = anchor.getFullYear();
+  const anchorMonth = anchor.getMonth();
+  const offsetToMonday = (anchor.getDay() + 6) % 7;
+  const monday = new Date(anchorYear, anchorMonth, anchor.getDate() - offsetToMonday);
+
+  const cells: CalendarDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const current = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const dateKey = formatDateKey(current);
+    const dayOfWeek = current.getDay();
+    cells.push({
+      dateKey,
+      dayNumber: current.getDate(),
+      isCurrentMonth: current.getFullYear() === anchorYear && current.getMonth() === anchorMonth,
+      isToday: dateKey === todayKey,
+      isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+    });
+  }
+  return cells;
+}
+
 export function formatMonthTitle(year: number, month: number): string {
   return `${year}年${month + 1}月`;
 }

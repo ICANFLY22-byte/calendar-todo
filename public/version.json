@@ -1,7 +1,7 @@
 {
-  "version": "1.4.0",
-  "versionCode": 5,
-  "releaseNotes": "1. 全新视觉升级：新增 4 套精选皮肤主题（极光暗夜 / 星云暮紫 / 静谧晨光 / 清风薄荷）一键切换\n2. PC 端新增可折叠左侧边栏：本月进度环形图、数据统计卡与当日聚焦快速记录面板\n3. 全面美化月历网格、彩色边条待办卡及新增/编辑弹窗（胶囊式重复规则、动态主题光效）",
+  "version": "1.5.0",
+  "versionCode": 6,
+  "releaseNotes": "1. 手机端全新双页架构：底部导航一键切换「当日计划」（单行周日历+大屏任务清单）与「全屏月历」（点击任意日期直达当天计划），彻底告别拥挤\n2. 全新 4 套精选皮肤（极光暗夜 / 星云暮紫 / 静谧晨光 / 清风薄荷）一键切换\n3. PC 端新增可折叠左侧边栏（本月环形进度+数据卡+当日聚焦）与全面美化弹窗",
   "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false

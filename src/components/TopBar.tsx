@@ -148,10 +148,10 @@ export function TopBar({
             onClick={onOpenAdd}
             aria-label="添加待办"
             title="添加待办"
-            className="inline-flex h-8.5 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)] transition-all hover:brightness-105 active:scale-[0.97] sm:px-3.5"
+            className="hidden h-8.5 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)] transition-all hover:brightness-105 active:scale-[0.97] md:inline-flex"
           >
             <Plus className="h-4 w-4" strokeWidth={2.6} />
-            <span className="hidden sm:inline">添加待办</span>
+            <span>添加待办</span>
           </button>
 
           {/* 皮肤切换下拉菜单 */}

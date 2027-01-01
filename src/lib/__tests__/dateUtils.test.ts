@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDays,
   addMonths,
   formatDateKey,
   formatDayHeading,
   formatMonthTitle,
   getMonthGridDays,
+  getWeekStripDays,
   parseDateKey,
 } from '../dateUtils';
 
@@ -48,5 +50,22 @@ describe('dateUtils', () => {
   it('formats Chinese month titles and day headings', () => {
     expect(formatMonthTitle(2026, 10)).toBe('2026年11月');
     expect(formatDayHeading('2026-11-01')).toBe('11月1日 周日');
+  });
+
+  it('adds days safely across month and year boundaries', () => {
+    expect(addDays('2027-01-01', -1)).toBe('2026-12-31');
+    expect(addDays('2027-01-31', 1)).toBe('2027-02-01');
+  });
+
+  it('generates Monday-Sunday week strip containing anchor date', () => {
+    // 2027-01-01 is Friday -> Mon 2026-12-28 .. Sun 2027-01-03
+    const strip = getWeekStripDays('2027-01-01', '2027-01-01');
+    expect(strip.length).toBe(7);
+    expect(strip[0].dateKey).toBe('2026-12-28');
+    expect(strip[0].isCurrentMonth).toBe(false);
+    expect(strip[4].dateKey).toBe('2027-01-01');
+    expect(strip[4].isToday).toBe(true);
+    expect(strip[6].dateKey).toBe('2027-01-03');
+    expect(strip[6].isWeekend).toBe(true);
   });
 });

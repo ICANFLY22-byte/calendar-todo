@@ -65,7 +65,7 @@ export function CalendarToolbar({
   onRefresh,
 }: CalendarToolbarProps) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-4">
+    <div className="hidden shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 md:flex sm:px-4">
       {/* 左侧：醒目年月 + 胶囊翻月控制 */}
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <h2 className="whitespace-nowrap text-[18px] font-bold tracking-tight text-zinc-900 sm:text-[21px] dark:text-white">

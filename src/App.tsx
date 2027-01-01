@@ -161,6 +161,21 @@ export default function App() {
     setSelectedDate(todayKey);
   }, [todayKey]);
 
+  const handleSelectDate = useCallback(
+    (dateKey: string) => {
+      setSelectedDate(dateKey);
+      const parsed = parseDateKey(dateKey);
+      const nextYear = parsed.getFullYear();
+      const nextMonth = parsed.getMonth();
+      setView((prev) =>
+        prev.year === nextYear && prev.month === nextMonth
+          ? prev
+          : { year: nextYear, month: nextMonth }
+      );
+    },
+    []
+  );
+
   const openCreateModal = useCallback((dateKey: string) => {
     setSelectedDate(dateKey);
     setTodoModal({ open: true, mode: 'create', dateKey, instance: null });
@@ -288,7 +303,7 @@ export default function App() {
               selectedDate={selectedDate}
               sidebarOpen={sidebarOpen}
               instancesByDate={visibleInstancesByDate}
-              onSelectDate={setSelectedDate}
+              onSelectDate={handleSelectDate}
               onCellDoubleClick={openCreateModal}
               onEditTodo={openEditModal}
               onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
@@ -297,12 +312,21 @@ export default function App() {
 
             <MobileCalendarView
               days={gridDays}
+              year={view.year}
+              month={view.month}
+              todayKey={todayKey}
               selectedDate={selectedDate}
               monthTotal={monthTotal}
               monthCompleted={monthCompleted}
+              priorityFilter={priorityFilter}
               instancesByDate={visibleInstancesByDate}
-              onSelectDate={setSelectedDate}
+              onSelectDate={handleSelectDate}
+              onPriorityFilterChange={setPriorityFilter}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onGoToday={handleGoToday}
               onQuickAdd={handleQuickAdd}
+              onOpenCreateModal={openCreateModal}
               onEditTodo={openEditModal}
               onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
             />
