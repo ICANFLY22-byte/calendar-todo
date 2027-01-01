@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CreateTodoInput, SyncStatus, TodoItem, UpdateTodoInput } from '../types/todo';
+import type {
+  CalendarTodoInstance,
+  CreateTodoInput,
+  SyncStatus,
+  TodoItem,
+  UpdateTodoInput,
+} from '../types/todo';
+import {
+  excludeOccurrenceDate,
+  expandTodosForRange,
+  isTodoRelevantToRange,
+  toggleOccurrenceCompleted,
+} from '../lib/recurrence';
 import {
   createTodo,
   deleteTodo,
@@ -81,7 +93,7 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
         const { startDate: start, endDate: end } = rangeRef.current;
         if (event.eventType === 'INSERT' && event.newItem) {
           const item = event.newItem;
-          if (item.date < start || item.date > end) return;
+          if (!isTodoRelevantToRange(item, start, end)) return;
           setTodos((prev) => {
             if (prev.some((t) => t.id === item.id)) {
               return sortTodos(prev.map((t) => (t.id === item.id ? item : t)));
@@ -90,10 +102,10 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
           });
         } else if (event.eventType === 'UPDATE' && event.newItem) {
           const item = event.newItem;
-          const inRange = item.date >= start && item.date <= end;
+          const relevant = isTodoRelevantToRange(item, start, end);
           setTodos((prev) => {
             const exists = prev.some((t) => t.id === item.id);
-            if (!inRange) {
+            if (!relevant) {
               return exists ? prev.filter((t) => t.id !== item.id) : prev;
             }
             if (exists) {
@@ -140,23 +152,29 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
     };
   }, [userId, loadTodos]);
 
-  const todosByDate = useMemo(() => {
-    const map = new Map<string, TodoItem[]>();
-    for (const item of todos) {
-      const list = map.get(item.date);
+  const instances = useMemo(
+    () => expandTodosForRange(todos, startDate, endDate),
+    [todos, startDate, endDate]
+  );
+
+  const instancesByDate = useMemo(() => {
+    const map = new Map<string, CalendarTodoInstance[]>();
+    for (const instance of instances) {
+      const list = map.get(instance.occurrenceDate);
       if (list) {
-        list.push(item);
+        list.push(instance);
       } else {
-        map.set(item.date, [item]);
+        map.set(instance.occurrenceDate, [instance]);
       }
     }
     return map;
-  }, [todos]);
+  }, [instances]);
 
   const addTodo = useCallback(
     async (input: CreateTodoInput) => {
       const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const now = new Date().toISOString();
+      const repeatType = input.repeatType ?? 'none';
       const optimistic: TodoItem = {
         id: tempId,
         userId: userId ?? 'local-user',
@@ -165,14 +183,20 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
         completed: false,
         color: input.color ?? 'emerald',
         note: input.note?.trim() ?? '',
+        repeatType,
+        repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),
+        completedDates: [],
+        excludedDates: [],
         createdAt: now,
         updatedAt: now,
       };
-      const inRange =
-        optimistic.date >= rangeRef.current.startDate &&
-        optimistic.date <= rangeRef.current.endDate;
+      const relevant = isTodoRelevantToRange(
+        optimistic,
+        rangeRef.current.startDate,
+        rangeRef.current.endDate
+      );
 
-      if (inRange) {
+      if (relevant) {
         setTodos((prev) => sortTodos([...prev, optimistic]));
       }
       if (userId) setSyncStatus('syncing');
@@ -182,8 +206,11 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
         setTodos((prev) => {
           const filtered = prev.filter((t) => t.id !== tempId && t.id !== created.id);
           if (
-            created.date >= rangeRef.current.startDate &&
-            created.date <= rangeRef.current.endDate
+            isTodoRelevantToRange(
+              created,
+              rangeRef.current.startDate,
+              rangeRef.current.endDate
+            )
           ) {
             return sortTodos([...filtered, created]);
           }
@@ -207,17 +234,28 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
       const snapshot = todos;
       const target = snapshot.find((t) => t.id === id);
       if (target) {
+        const nextRepeatType = patch.repeatType ?? target.repeatType;
         const next: TodoItem = {
           ...target,
           ...patch,
           title: patch.title !== undefined ? patch.title.trim() : target.title,
           note: patch.note !== undefined ? patch.note.trim() : target.note,
+          repeatType: nextRepeatType,
+          repeatEndDate:
+            nextRepeatType === 'none'
+              ? null
+              : patch.repeatEndDate !== undefined
+                ? patch.repeatEndDate || null
+                : target.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
-        const inRange =
-          next.date >= rangeRef.current.startDate && next.date <= rangeRef.current.endDate;
+        const relevant = isTodoRelevantToRange(
+          next,
+          rangeRef.current.startDate,
+          rangeRef.current.endDate
+        );
         setTodos((prev) => {
-          if (!inRange) return prev.filter((t) => t.id !== id);
+          if (!relevant) return prev.filter((t) => t.id !== id);
           return sortTodos(prev.map((t) => (t.id === id ? next : t)));
         });
       }
@@ -226,10 +264,12 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
       try {
         const updated = await updateTodo(id, patch, userId);
         setTodos((prev) => {
-          const inRange =
-            updated.date >= rangeRef.current.startDate &&
-            updated.date <= rangeRef.current.endDate;
-          if (!inRange) return prev.filter((t) => t.id !== updated.id);
+          const relevant = isTodoRelevantToRange(
+            updated,
+            rangeRef.current.startDate,
+            rangeRef.current.endDate
+          );
+          if (!relevant) return prev.filter((t) => t.id !== updated.id);
           const exists = prev.some((t) => t.id === updated.id);
           return exists
             ? sortTodos(prev.map((t) => (t.id === updated.id ? updated : t)))
@@ -249,8 +289,18 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
   );
 
   const toggleTodo = useCallback(
-    async (todo: TodoItem) => {
-      await editTodo(todo.id, { completed: !todo.completed });
+    async (instance: CalendarTodoInstance) => {
+      await editTodo(
+        instance.todo.id,
+        toggleOccurrenceCompleted(instance.todo, instance.occurrenceDate)
+      );
+    },
+    [editTodo]
+  );
+
+  const excludeTodoOccurrence = useCallback(
+    async (todo: TodoItem, occurrenceDate: string) => {
+      await editTodo(todo.id, excludeOccurrenceDate(todo, occurrenceDate));
     },
     [editTodo]
   );
@@ -297,13 +347,15 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
 
   return {
     todos,
-    todosByDate,
+    instances,
+    instancesByDate,
     loading,
     syncStatus,
     refresh: () => loadTodos(true),
     addTodo,
     editTodo,
     toggleTodo,
+    excludeTodoOccurrence,
     removeTodo,
     migrateLocalToCloud,
   };

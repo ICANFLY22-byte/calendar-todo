@@ -1,10 +1,25 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import type { CreateTodoInput, TodoColor, TodoItem, UpdateTodoInput } from '../types/todo';
+import type {
+  CreateTodoInput,
+  RepeatType,
+  TodoColor,
+  TodoItem,
+  UpdateTodoInput,
+} from '../types/todo';
 import { getTodayKey } from './dateUtils';
+import { isTodoRelevantToRange } from './recurrence';
 import { getSupabaseClient } from './supabase';
 
 export const LOCAL_TODOS_STORAGE_KEY = 'caltodo_local_todos';
 const LOCAL_USER_ID = 'local-user';
+
+const VALID_REPEAT_TYPES: readonly RepeatType[] = [
+  'none',
+  'daily',
+  'weekdays',
+  'weekly',
+  'monthly',
+];
 
 interface DbTodoRow {
   id: string;
@@ -14,8 +29,40 @@ interface DbTodoRow {
   completed: boolean;
   color: TodoColor;
   note: string;
+  repeat_type?: RepeatType | null;
+  repeat_end_date?: string | null;
+  completed_dates?: string[] | null;
+  excluded_dates?: string[] | null;
   created_at: string;
   updated_at: string;
+}
+
+function normalizeRepeatType(value: unknown): RepeatType {
+  return VALID_REPEAT_TYPES.includes(value as RepeatType) ? (value as RepeatType) : 'none';
+}
+
+function normalizeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return Array.from(new Set(value.filter((v): v is string => typeof v === 'string'))).sort();
+}
+
+function normalizeTodoItem(raw: Partial<TodoItem> & { id: string; title: string; date: string }): TodoItem {
+  const now = new Date().toISOString();
+  return {
+    id: raw.id,
+    userId: raw.userId ?? LOCAL_USER_ID,
+    title: raw.title,
+    date: raw.date,
+    completed: Boolean(raw.completed),
+    color: raw.color ?? 'emerald',
+    note: raw.note ?? '',
+    repeatType: normalizeRepeatType(raw.repeatType),
+    repeatEndDate: raw.repeatEndDate ?? null,
+    completedDates: normalizeStringArray(raw.completedDates),
+    excludedDates: normalizeStringArray(raw.excludedDates),
+    createdAt: raw.createdAt ?? now,
+    updatedAt: raw.updatedAt ?? now,
+  };
 }
 
 function mapRowToTodo(row: DbTodoRow): TodoItem {
@@ -27,6 +74,10 @@ function mapRowToTodo(row: DbTodoRow): TodoItem {
     completed: row.completed,
     color: row.color,
     note: row.note ?? '',
+    repeatType: normalizeRepeatType(row.repeat_type),
+    repeatEndDate: row.repeat_end_date ?? null,
+    completedDates: normalizeStringArray(row.completed_dates),
+    excludedDates: normalizeStringArray(row.excluded_dates),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -50,6 +101,10 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       completed: false,
       color: 'emerald',
       note: '本地预览模式已自动保存你的改动；配置 Supabase 后可与手机实时同步。',
+      repeatType: 'none',
+      repeatEndDate: null,
+      completedDates: [],
+      excludedDates: [],
       createdAt: now,
       updatedAt: now,
     },
@@ -60,7 +115,11 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       date: todayKey,
       completed: false,
       color: 'emerald',
-      note: '点击待办条本体可以修改标题、日期、颜色标签或添加备注。',
+      note: '点击待办条本体可以修改标题、日期、重复规则、颜色标签或添加备注。',
+      repeatType: 'none',
+      repeatEndDate: null,
+      completedDates: [],
+      excludedDates: [],
       createdAt: now,
       updatedAt: now,
     },
@@ -72,6 +131,10 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       completed: false,
       color: 'emerald',
       note: '右上角可切换深/浅色主题，以及打开「云同步设置」。',
+      repeatType: 'none',
+      repeatEndDate: null,
+      completedDates: [],
+      excludedDates: [],
       createdAt: now,
       updatedAt: now,
     },
@@ -87,7 +150,12 @@ function readLocalTodosInternal(): TodoItem[] {
       return seeded;
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TodoItem[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Partial<TodoItem> & { id: string; title: string; date: string } =>
+        Boolean(item && typeof item === 'object' && item.id && item.title && item.date)
+      )
+      .map(normalizeTodoItem);
   } catch {
     return [];
   }
@@ -108,7 +176,7 @@ export function clearLocalTodos(): void {
 }
 
 export function getLocalTodosByRange(startDate: string, endDate: string): TodoItem[] {
-  return getLocalTodos().filter((item) => item.date >= startDate && item.date <= endDate);
+  return getLocalTodos().filter((item) => isTodoRelevantToRange(item, startDate, endDate));
 }
 
 export function createLocalTodo(input: CreateTodoInput): TodoItem {
@@ -116,6 +184,7 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
   if (!title) {
     throw new Error('待办内容不能为空');
   }
+  const repeatType = normalizeRepeatType(input.repeatType);
   const now = new Date().toISOString();
   const next: TodoItem = {
     id: generateLocalId(),
@@ -125,6 +194,10 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
     completed: false,
     color: input.color ?? 'emerald',
     note: input.note?.trim() ?? '',
+    repeatType,
+    repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),
+    completedDates: [],
+    excludedDates: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -141,11 +214,28 @@ export function updateLocalTodo(id: string, patch: UpdateTodoInput): TodoItem {
     throw new Error('未找到对应的待办事项');
   }
   const current = all[index];
+  const nextRepeatType =
+    patch.repeatType !== undefined ? normalizeRepeatType(patch.repeatType) : current.repeatType;
   const updated: TodoItem = {
     ...current,
     ...patch,
     title: patch.title !== undefined ? patch.title.trim() : current.title,
     note: patch.note !== undefined ? patch.note.trim() : current.note,
+    repeatType: nextRepeatType,
+    repeatEndDate:
+      nextRepeatType === 'none'
+        ? null
+        : patch.repeatEndDate !== undefined
+          ? patch.repeatEndDate || null
+          : current.repeatEndDate,
+    completedDates:
+      patch.completedDates !== undefined
+        ? normalizeStringArray(patch.completedDates)
+        : current.completedDates,
+    excludedDates:
+      patch.excludedDates !== undefined
+        ? normalizeStringArray(patch.excludedDates)
+        : current.excludedDates,
     updatedAt: new Date().toISOString(),
   };
   if (!updated.title) {
@@ -175,12 +265,17 @@ export async function fetchTodosByRange(
     throw new Error('Supabase 未配置');
   }
 
+  const orFilter = [
+    `and(repeat_type.eq.none,date.gte.${startDate},date.lte.${endDate})`,
+    `and(repeat_type.neq.none,date.lte.${endDate},repeat_end_date.is.null)`,
+    `and(repeat_type.neq.none,date.lte.${endDate},repeat_end_date.gte.${startDate})`,
+  ].join(',');
+
   const { data, error } = await client
     .from('todos')
     .select('*')
     .eq('user_id', userId)
-    .gte('date', startDate)
-    .lte('date', endDate)
+    .or(orFilter)
     .order('date', { ascending: true })
     .order('created_at', { ascending: true });
 
@@ -205,6 +300,7 @@ export async function createTodo(
   if (!title) {
     throw new Error('待办内容不能为空');
   }
+  const repeatType = normalizeRepeatType(input.repeatType);
 
   const { data, error } = await client
     .from('todos')
@@ -214,6 +310,10 @@ export async function createTodo(
       date: input.date,
       color: input.color ?? 'emerald',
       note: input.note?.trim() ?? '',
+      repeat_type: repeatType,
+      repeat_end_date: repeatType === 'none' ? null : (input.repeatEndDate || null),
+      completed_dates: [],
+      excluded_dates: [],
     })
     .select()
     .single();
@@ -247,6 +347,22 @@ export async function updateTodo(
   if (patch.completed !== undefined) payload.completed = patch.completed;
   if (patch.color !== undefined) payload.color = patch.color;
   if (patch.note !== undefined) payload.note = patch.note.trim();
+  if (patch.repeatType !== undefined) {
+    const rt = normalizeRepeatType(patch.repeatType);
+    payload.repeat_type = rt;
+    if (rt === 'none') {
+      payload.repeat_end_date = null;
+    }
+  }
+  if (patch.repeatEndDate !== undefined && patch.repeatType !== 'none') {
+    payload.repeat_end_date = patch.repeatEndDate || null;
+  }
+  if (patch.completedDates !== undefined) {
+    payload.completed_dates = normalizeStringArray(patch.completedDates);
+  }
+  if (patch.excludedDates !== undefined) {
+    payload.excluded_dates = normalizeStringArray(patch.excludedDates);
+  }
 
   const { data, error } = await client
     .from('todos')
@@ -295,6 +411,10 @@ export async function importLocalTodosToCloud(userId: string): Promise<number> {
     completed: item.completed,
     color: item.color,
     note: item.note ?? '',
+    repeat_type: item.repeatType,
+    repeat_end_date: item.repeatEndDate,
+    completed_dates: item.completedDates,
+    excluded_dates: item.excludedDates,
   }));
 
   const { error } = await client.from('todos').insert(rows);

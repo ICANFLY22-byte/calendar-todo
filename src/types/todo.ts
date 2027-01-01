@@ -1,15 +1,37 @@
 export type TodoColor = 'emerald' | 'blue' | 'amber' | 'rose' | 'violet';
 
+export type RepeatType = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export const REPEAT_OPTIONS: readonly { value: RepeatType; label: string }[] = [
+  { value: 'none', label: '不重复' },
+  { value: 'daily', label: '每天' },
+  { value: 'weekdays', label: '工作日（周一至周五）' },
+  { value: 'weekly', label: '每周' },
+  { value: 'monthly', label: '每月' },
+];
+
 export interface TodoItem {
   id: string;
   userId: string;
   title: string;
-  date: string; // YYYY-MM-DD (local date)
+  date: string; // YYYY-MM-DD (开始日期 / 单次日期，本地时区)
   completed: boolean;
   color: TodoColor;
   note: string;
+  repeatType: RepeatType;
+  repeatEndDate: string | null; // YYYY-MM-DD 或 null 表示永久重复
+  completedDates: string[]; // 重复任务已完成的具体日期列表
+  excludedDates: string[]; // 重复任务被「仅删当天」跳过的日期列表
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CalendarTodoInstance {
+  todo: TodoItem;
+  instanceKey: string; // `${todo.id}::${occurrenceDate}`
+  occurrenceDate: string; // YYYY-MM-DD
+  completed: boolean;
+  isRecurring: boolean;
 }
 
 export interface CreateTodoInput {
@@ -17,6 +39,8 @@ export interface CreateTodoInput {
   date: string; // YYYY-MM-DD
   color?: TodoColor;
   note?: string;
+  repeatType?: RepeatType;
+  repeatEndDate?: string | null;
 }
 
 export interface UpdateTodoInput {
@@ -25,6 +49,10 @@ export interface UpdateTodoInput {
   completed?: boolean;
   color?: TodoColor;
   note?: string;
+  repeatType?: RepeatType;
+  repeatEndDate?: string | null;
+  completedDates?: string[];
+  excludedDates?: string[];
 }
 
 export type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'error';

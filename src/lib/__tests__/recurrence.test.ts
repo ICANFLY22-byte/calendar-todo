@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { TodoItem } from '../../types/todo';
+import {
+  excludeOccurrenceDate,
+  expandTodosForRange,
+  formatRepeatSummary,
+  isTodoRelevantToRange,
+  matchesRecurrenceDate,
+  toggleOccurrenceCompleted,
+} from '../recurrence';
+
+function makeTodo(overrides: Partial<TodoItem>): TodoItem {
+  return {
+    id: 'todo-1',
+    userId: 'u1',
+    title: '重复任务',
+    date: '2027-01-01',
+    completed: false,
+    color: 'emerald',
+    note: '',
+    repeatType: 'none',
+    repeatEndDate: null,
+    completedDates: [],
+    excludedDates: [],
+    createdAt: '2027-01-01T00:00:00.000Z',
+    updatedAt: '2027-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('recurrence engine', () => {
+  it('expands daily todos within bounds and respects excludedDates & repeatEndDate', () => {
+    const todo = makeTodo({
+      date: '2027-01-02',
+      repeatType: 'daily',
+      repeatEndDate: '2027-01-05',
+      excludedDates: ['2027-01-04'],
+      completedDates: ['2027-01-03'],
+    });
+
+    const expanded = expandTodosForRange([todo], '2027-01-01', '2027-01-10');
+    expect(expanded.map((i) => i.occurrenceDate)).toEqual([
+      '2027-01-02',
+      '2027-01-03',
+      '2027-01-05',
+    ]);
+    expect(expanded[0].completed).toBe(false);
+    expect(expanded[1].completed).toBe(true);
+    expect(expanded[2].completed).toBe(false);
+    expect(expanded[0].instanceKey).toBe('todo-1::2027-01-02');
+  });
+
+  it('skips weekends for weekdays rule', () => {
+    // 2027-01-01 Friday, 02 Saturday, 03 Sunday, 04 Monday
+    const todo = makeTodo({ date: '2027-01-01', repeatType: 'weekdays' });
+    const expanded = expandTodosForRange([todo], '2027-01-01', '2027-01-05');
+    expect(expanded.map((i) => i.occurrenceDate)).toEqual([
+      '2027-01-01',
+      '2027-01-04',
+      '2027-01-05',
+    ]);
+  });
+
+  it('matches weekly rule on exact day of week', () => {
+    // 2027-01-04 is Monday
+    const todo = makeTodo({ date: '2027-01-04', repeatType: 'weekly' });
+    const expanded = expandTodosForRange([todo], '2027-01-01', '2027-01-31');
+    expect(expanded.map((i) => i.occurrenceDate)).toEqual([
+      '2027-01-04',
+      '2027-01-11',
+      '2027-01-18',
+      '2027-01-25',
+    ]);
+  });
+
+  it('clamps monthly rule safely on shorter months and leap years', () => {
+    const todo = makeTodo({ date: '2027-01-31', repeatType: 'monthly' });
+    expect(matchesRecurrenceDate(todo, '2027-02-28')).toBe(true);
+    expect(matchesRecurrenceDate(todo, '2027-02-27')).toBe(false);
+    expect(matchesRecurrenceDate(todo, '2027-03-31')).toBe(true);
+    expect(matchesRecurrenceDate(todo, '2027-04-30')).toBe(true);
+    // 2028 is a leap year
+    expect(matchesRecurrenceDate(todo, '2028-02-29')).toBe(true);
+    expect(matchesRecurrenceDate(todo, '2028-02-28')).toBe(false);
+  });
+
+  it('toggles completion and excludes occurrences independently', () => {
+    const todo = makeTodo({
+      date: '2027-01-01',
+      repeatType: 'daily',
+      completedDates: ['2027-01-01'],
+      excludedDates: [],
+    });
+
+    expect(toggleOccurrenceCompleted(todo, '2027-01-02')).toEqual({
+      completedDates: ['2027-01-01', '2027-01-02'],
+    });
+    expect(toggleOccurrenceCompleted(todo, '2027-01-01')).toEqual({
+      completedDates: [],
+    });
+    expect(excludeOccurrenceDate(todo, '2027-01-03')).toEqual({
+      excludedDates: ['2027-01-03'],
+    });
+  });
+
+  it('determines range relevance for recurring tasks started in prior months', () => {
+    const openEnded = makeTodo({ date: '2026-10-15', repeatType: 'monthly', repeatEndDate: null });
+    expect(isTodoRelevantToRange(openEnded, '2027-01-01', '2027-01-31')).toBe(true);
+
+    const endedEarlier = makeTodo({
+      date: '2026-10-15',
+      repeatType: 'monthly',
+      repeatEndDate: '2026-12-31',
+    });
+    expect(isTodoRelevantToRange(endedEarlier, '2027-01-01', '2027-01-31')).toBe(false);
+  });
+
+  it('formats friendly Chinese repeat summaries', () => {
+    expect(formatRepeatSummary('none', '2027-01-01')).toBe('不重复');
+    expect(formatRepeatSummary('daily', '2027-01-01')).toBe('每天');
+    expect(formatRepeatSummary('weekdays', '2027-01-01', '2027-06-30')).toBe(
+      '工作日（周一至周五） · 截止 2027-06-30'
+    );
+    expect(formatRepeatSummary('weekly', '2027-01-04')).toBe('每周一');
+    expect(formatRepeatSummary('monthly', '2027-01-15')).toBe('每月15日');
+  });
+});

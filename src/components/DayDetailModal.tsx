@@ -1,22 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Plus, X } from 'lucide-react';
-import { COLOR_META, type TodoItem } from '../types/todo';
+import { Check, Plus, Repeat, X } from 'lucide-react';
+import { COLOR_META, type CalendarTodoInstance } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
+import { formatRepeatSummary } from '../lib/recurrence';
 
 interface DayDetailModalProps {
   open: boolean;
   dateKey: string;
-  todos: TodoItem[];
+  items: CalendarTodoInstance[];
   onClose: () => void;
   onQuickAdd: (dateKey: string, title: string) => Promise<void>;
-  onEditTodo: (todo: TodoItem) => void;
-  onToggleTodo: (todo: TodoItem) => void;
+  onEditTodo: (instance: CalendarTodoInstance) => void;
+  onToggleTodo: (instance: CalendarTodoInstance) => void;
 }
 
 export function DayDetailModal({
   open,
   dateKey,
-  todos,
+  items,
   onClose,
   onQuickAdd,
   onEditTodo,
@@ -57,7 +58,7 @@ export function DayDetailModal({
               {formatDayHeading(dateKey)}
             </h3>
             <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-600 tabular-nums dark:bg-[#27272e] dark:text-[#a1a1aa]">
-              {todos.length} 项
+              {items.length} 项
             </span>
           </div>
           <button
@@ -90,40 +91,51 @@ export function DayDetailModal({
         </form>
 
         <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3 thin-scroll">
-          {todos.length === 0 ? (
+          {items.length === 0 ? (
             <p className="py-8 text-center text-[13px] text-zinc-400 dark:text-[#666670]">
               暂无待办
             </p>
           ) : (
-            todos.map((todo) => {
+            items.map((instance) => {
+              const { todo, completed, isRecurring } = instance;
               const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
               return (
                 <div
-                  key={todo.id}
-                  onClick={() => onEditTodo(todo)}
+                  key={instance.instanceKey}
+                  onClick={() => onEditTodo(instance)}
                   className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-[13px] transition-colors ${
-                    todo.completed ? meta.pillCompletedClass : meta.pillClass
+                    completed ? meta.pillCompletedClass : meta.pillClass
                   }`}
                 >
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleTodo(todo);
+                      onToggleTodo(instance);
                     }}
                     className={`flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border ${
-                      todo.completed ? meta.checkFillClass : `${meta.checkBorderClass} bg-transparent`
+                      completed ? meta.checkFillClass : `${meta.checkBorderClass} bg-transparent`
                     }`}
                   >
-                    {todo.completed && <Check className="h-3 w-3" strokeWidth={3} />}
+                    {completed && <Check className="h-3 w-3" strokeWidth={3} />}
                   </button>
                   <span
                     className={`min-w-0 flex-1 truncate font-medium ${
-                      todo.completed ? 'line-through opacity-75' : ''
+                      completed ? 'line-through opacity-75' : ''
                     }`}
                   >
                     {todo.title}
                   </span>
+                  {isRecurring && (
+                    <Repeat
+                      title={formatRepeatSummary(
+                        todo.repeatType,
+                        todo.date,
+                        todo.repeatEndDate
+                      )}
+                      className="h-3.5 w-3.5 shrink-0 opacity-75"
+                    />
+                  )}
                 </div>
               );
             })

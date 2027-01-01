@@ -12,12 +12,20 @@ create table if not exists public.todos (
   completed boolean not null default false,
   color text not null default 'emerald' check (color in ('emerald', 'blue', 'amber', 'rose', 'violet')),
   note text not null default '',
+  repeat_type text not null default 'none' check (repeat_type in ('none', 'daily', 'weekdays', 'weekly', 'monthly')),
+  repeat_end_date date null,
+  completed_dates text[] not null default '{}',
+  excluded_dates text[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists todos_user_date_idx
   on public.todos (user_id, date, created_at);
+
+create index if not exists todos_user_recurring_idx
+  on public.todos (user_id, date)
+  where repeat_type <> 'none';
 
 -- 自动维护 updated_at（使用 security invoker + 空 search_path，符合 Supabase 安全规范）
 create or replace function public.handle_todos_updated_at()

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { TodoItem } from './types/todo';
+import type { CalendarTodoInstance } from './types/todo';
 import {
   addMonths,
   getMonthGridDays,
@@ -45,12 +45,12 @@ export default function App() {
     open: boolean;
     mode: 'create' | 'edit';
     dateKey: string;
-    todo: TodoItem | null;
+    instance: CalendarTodoInstance | null;
   }>({
     open: false,
     mode: 'create',
     dateKey: todayKey,
-    todo: null,
+    instance: null,
   });
 
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
@@ -92,14 +92,14 @@ export default function App() {
   const { monthTotal, monthCompleted } = useMemo(() => {
     let total = 0;
     let completed = 0;
-    for (const item of todosState.todos) {
-      if (item.date.startsWith(monthPrefix)) {
+    for (const instance of todosState.instances) {
+      if (instance.occurrenceDate.startsWith(monthPrefix)) {
         total += 1;
-        if (item.completed) completed += 1;
+        if (instance.completed) completed += 1;
       }
     }
     return { monthTotal: total, monthCompleted: completed };
-  }, [todosState.todos, monthPrefix]);
+  }, [todosState.instances, monthPrefix]);
 
   const handlePrevMonth = useCallback(() => {
     setView((prev) => addMonths(prev.year, prev.month, -1));
@@ -116,11 +116,11 @@ export default function App() {
   }, [todayKey]);
 
   const openCreateModal = useCallback((dateKey: string) => {
-    setTodoModal({ open: true, mode: 'create', dateKey, todo: null });
+    setTodoModal({ open: true, mode: 'create', dateKey, instance: null });
   }, []);
 
-  const openEditModal = useCallback((todo: TodoItem) => {
-    setTodoModal({ open: true, mode: 'edit', dateKey: todo.date, todo });
+  const openEditModal = useCallback((instance: CalendarTodoInstance) => {
+    setTodoModal({ open: true, mode: 'edit', dateKey: instance.occurrenceDate, instance });
   }, []);
 
   const handleQuickAdd = useCallback(
@@ -209,21 +209,21 @@ export default function App() {
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <DesktopCalendarGrid
           days={gridDays}
-          todosByDate={todosState.todosByDate}
+          instancesByDate={todosState.instancesByDate}
           onCellClick={openCreateModal}
           onEditTodo={openEditModal}
-          onToggleTodo={(todo) => void todosState.toggleTodo(todo)}
+          onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
           onOpenDayDetail={(dateKey) => setDayDetailDate(dateKey)}
         />
 
         <MobileCalendarView
           days={gridDays}
           selectedDate={selectedDate}
-          todosByDate={todosState.todosByDate}
+          instancesByDate={todosState.instancesByDate}
           onSelectDate={setSelectedDate}
           onQuickAdd={handleQuickAdd}
           onEditTodo={openEditModal}
-          onToggleTodo={(todo) => void todosState.toggleTodo(todo)}
+          onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
         />
       </main>
 
@@ -231,24 +231,25 @@ export default function App() {
         open={todoModal.open}
         mode={todoModal.mode}
         initialDate={todoModal.dateKey}
-        todo={todoModal.todo}
+        instance={todoModal.instance}
         onClose={() => setTodoModal((prev) => ({ ...prev, open: false }))}
         onCreate={todosState.addTodo}
         onUpdate={todosState.editTodo}
         onDelete={todosState.removeTodo}
+        onExcludeOccurrence={todosState.excludeTodoOccurrence}
       />
 
       <DayDetailModal
         open={dayDetailDate !== null}
         dateKey={dayDetailDate ?? selectedDate}
-        todos={dayDetailDate ? (todosState.todosByDate.get(dayDetailDate) ?? []) : []}
+        items={dayDetailDate ? (todosState.instancesByDate.get(dayDetailDate) ?? []) : []}
         onClose={() => setDayDetailDate(null)}
         onQuickAdd={handleQuickAdd}
-        onEditTodo={(todo) => {
+        onEditTodo={(instance) => {
           setDayDetailDate(null);
-          openEditModal(todo);
+          openEditModal(instance);
         }}
-        onToggleTodo={(todo) => void todosState.toggleTodo(todo)}
+        onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
       />
 
       <CloudSettingsModal

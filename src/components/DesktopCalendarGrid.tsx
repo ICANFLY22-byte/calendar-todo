@@ -1,13 +1,14 @@
-import { Check, Plus } from 'lucide-react';
-import { COLOR_META, type TodoItem } from '../types/todo';
+import { Check, Plus, Repeat } from 'lucide-react';
+import { COLOR_META, type CalendarTodoInstance } from '../types/todo';
 import { WEEKDAY_HEADERS, type CalendarDay } from '../lib/dateUtils';
+import { formatRepeatSummary } from '../lib/recurrence';
 
 interface DesktopCalendarGridProps {
   days: CalendarDay[];
-  todosByDate: Map<string, TodoItem[]>;
+  instancesByDate: Map<string, CalendarTodoInstance[]>;
   onCellClick: (dateKey: string) => void;
-  onEditTodo: (todo: TodoItem) => void;
-  onToggleTodo: (todo: TodoItem) => void;
+  onEditTodo: (instance: CalendarTodoInstance) => void;
+  onToggleTodo: (instance: CalendarTodoInstance) => void;
   onOpenDayDetail: (dateKey: string) => void;
 }
 
@@ -15,7 +16,7 @@ const MAX_VISIBLE_BARS = 3;
 
 export function DesktopCalendarGrid({
   days,
-  todosByDate,
+  instancesByDate,
   onCellClick,
   onEditTodo,
   onToggleTodo,
@@ -49,7 +50,7 @@ export function DesktopCalendarGrid({
         }}
       >
         {days.map((day, index) => {
-          const items = todosByDate.get(day.dateKey) ?? [];
+          const items = instancesByDate.get(day.dateKey) ?? [];
           const visibleItems = items.slice(0, MAX_VISIBLE_BARS);
           const overflowCount = items.length - visibleItems.length;
           const isLastColumn = (index + 1) % 7 === 0;
@@ -99,43 +100,63 @@ export function DesktopCalendarGrid({
 
               {/* 紧凑色条待办列表 */}
               <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden">
-                {visibleItems.map((todo) => {
+                {visibleItems.map((instance) => {
+                  const { todo, completed, isRecurring } = instance;
                   const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
+                  const repeatLabel = isRecurring
+                    ? formatRepeatSummary(todo.repeatType, todo.date, todo.repeatEndDate)
+                    : '';
+                  const tooltip = [
+                    todo.title,
+                    isRecurring ? `重复：${repeatLabel}` : '',
+                    todo.note ? `备注：${todo.note}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+
                   return (
                     <div
-                      key={todo.id}
+                      key={instance.instanceKey}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onEditTodo(todo);
+                        onEditTodo(instance);
                       }}
-                      title={todo.note ? `${todo.title}\n备注：${todo.note}` : todo.title}
+                      title={tooltip}
                       className={`group/item flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] border px-1.5 text-[12px] leading-none transition-colors ${
-                        todo.completed ? meta.pillCompletedClass : meta.pillClass
+                        completed ? meta.pillCompletedClass : meta.pillClass
                       }`}
                     >
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleTodo(todo);
+                          onToggleTodo(instance);
                         }}
-                        aria-label={todo.completed ? '标记为未完成' : '标记为已完成'}
+                        aria-label={completed ? '标记为未完成' : '标记为已完成'}
                         className={`flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border transition-colors ${
-                          todo.completed
+                          completed
                             ? meta.checkFillClass
                             : `${meta.checkBorderClass} bg-transparent hover:bg-black/5 dark:hover:bg-white/10`
                         }`}
                       >
-                        {todo.completed && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                        {completed && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                       </button>
 
                       <span
                         className={`min-w-0 flex-1 truncate font-medium ${
-                          todo.completed ? 'line-through opacity-75' : ''
+                          completed ? 'line-through opacity-75' : ''
                         }`}
                       >
                         {todo.title}
                       </span>
+
+                      {isRecurring && (
+                        <Repeat
+                          aria-label={repeatLabel}
+                          className="h-3 w-3 shrink-0 opacity-70"
+                          strokeWidth={2.2}
+                        />
+                      )}
                     </div>
                   );
                 })}
