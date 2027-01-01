@@ -206,4 +206,110 @@ describe('useTodos concurrency & cache isolation', () => {
     });
     expect(latest?.todos[0].title).toBe('新标题');
   });
+
+  it('moves single todos to target date and skips no-op same-date drop', async () => {
+    const single = makeTodo({ title: '待顺延任务', date: '2027-01-01' });
+    vi.mocked(repo.fetchAllTodos).mockResolvedValue([single]);
+    vi.mocked(repo.updateTodo).mockImplementation(async (_id, patch) => ({
+      ...single,
+      ...patch,
+    }));
+
+    await act(async () => {
+      root.render(createElement(Harness, { userId: 'user-a' }));
+    });
+
+    await act(async () => {
+      await latest!.moveTodoInstance(
+        {
+          todo: single,
+          instanceKey: `${single.id}::2027-01-01`,
+          occurrenceDate: '2027-01-01',
+          completed: false,
+          isRecurring: false,
+        },
+        '2027-01-01'
+      );
+    });
+    expect(vi.mocked(repo.updateTodo)).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await latest!.moveTodoInstance(
+        {
+          todo: single,
+          instanceKey: `${single.id}::2027-01-01`,
+          occurrenceDate: '2027-01-01',
+          completed: false,
+          isRecurring: false,
+        },
+        '2027-01-03'
+      );
+    });
+    expect(vi.mocked(repo.updateTodo)).toHaveBeenCalledWith(single.id, { date: '2027-01-03' }, 'user-a');
+    expect(latest?.todos[0].date).toBe('2027-01-03');
+  });
+
+  it('moves a recurring occurrence by excluding source date and creating a one-off copy', async () => {
+    const recurring = makeTodo({
+      title: '每周例会',
+      date: '2027-01-01',
+      repeatType: 'weekly',
+      priority: 'high',
+      color: 'blue',
+      note: '同步进度',
+    });
+    vi.mocked(repo.fetchAllTodos).mockResolvedValue([recurring]);
+    vi.mocked(repo.updateTodo).mockImplementation(async (_id, patch) => ({
+      ...recurring,
+      ...patch,
+    }));
+    vi.mocked(repo.createTodo).mockImplementation(async (input) =>
+      makeTodo({
+        id: input.id ?? '22222222-2222-4222-8222-222222222222',
+        title: input.title,
+        date: input.date,
+        color: input.color ?? 'emerald',
+        priority: input.priority ?? 'none',
+        note: input.note ?? '',
+        repeatType: 'none',
+      })
+    );
+
+    await act(async () => {
+      root.render(createElement(Harness, { userId: 'user-a' }));
+    });
+
+    await act(async () => {
+      await latest!.moveTodoInstance(
+        {
+          todo: recurring,
+          instanceKey: `${recurring.id}::2027-01-01`,
+          occurrenceDate: '2027-01-01',
+          completed: false,
+          isRecurring: true,
+        },
+        '2027-01-02'
+      );
+    });
+
+    expect(vi.mocked(repo.updateTodo)).toHaveBeenCalledWith(
+      recurring.id,
+      { excludedDates: ['2027-01-01'] },
+      'user-a'
+    );
+    expect(vi.mocked(repo.createTodo)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '每周例会',
+        date: '2027-01-02',
+        color: 'blue',
+        priority: 'high',
+        note: '同步进度',
+        repeatType: 'none',
+      }),
+      'user-a'
+    );
+    expect(latest?.todos.length).toBe(2);
+    expect(latest?.todos.find((t) => t.id === recurring.id)?.excludedDates).toEqual(['2027-01-01']);
+    expect(latest?.todos.find((t) => t.repeatType === 'none')?.date).toBe('2027-01-02');
+  });
 });

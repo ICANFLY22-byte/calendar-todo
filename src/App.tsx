@@ -108,6 +108,7 @@ export default function App() {
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<'all' | TodoPriority>('all');
+  const [draggingInstance, setDraggingInstance] = useState<CalendarTodoInstance | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
@@ -349,6 +350,22 @@ export default function App() {
     void appUpdate.checkForUpdates({ manual: true });
   }, [appUpdate.checkForUpdates]);
 
+  const handleDragStartTodo = useCallback((instance: CalendarTodoInstance) => {
+    setDraggingInstance(instance);
+  }, []);
+
+  const handleDragEndTodo = useCallback(() => {
+    setDraggingInstance(null);
+  }, []);
+
+  const handleMoveTodo = useCallback(
+    (instance: CalendarTodoInstance, targetDate: string) => {
+      setDraggingInstance(null);
+      void todosState.moveTodoInstance(instance, targetDate).catch(() => {});
+    },
+    [todosState.moveTodoInstance]
+  );
+
   // Android 返回键优先逐层关闭弹窗或切回当日视图，而非直接退出应用（修复 C7）
   const backStateRef = useRef({
     updateModalOpen: false,
@@ -565,6 +582,7 @@ export default function App() {
             onOpenCreateModal={openCreateModal}
             onEditTodo={openEditModal}
             onToggleTodo={handleToggleTodo}
+            onMoveTodo={handleMoveTodo}
           />
         </main>
       ) : (
@@ -580,6 +598,9 @@ export default function App() {
               recurringCount={recurringCount}
               selectedItems={selectedItems}
               priorityFilter={priorityFilter}
+              draggingInstance={draggingInstance}
+              onDragStartTodo={handleDragStartTodo}
+              onDragEndTodo={handleDragEndTodo}
               onJumpToday={handleGoToday}
               onToggleHighFilter={handleToggleHighFilter}
               onQuickAdd={handleQuickAdd}
@@ -598,6 +619,7 @@ export default function App() {
               priorityFilter={priorityFilter}
               onPriorityFilterChange={setPriorityFilter}
               isCloudSynced={Boolean(activeUserId)}
+              isDraggingTodo={Boolean(draggingInstance)}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
               onGoToday={handleGoToday}
@@ -610,6 +632,10 @@ export default function App() {
                 selectedDate={selectedDate}
                 sidebarOpen={effectiveDesktopSidebarOpen}
                 instancesByDate={visibleInstancesByDate}
+                draggingInstance={draggingInstance}
+                onDragStartTodo={handleDragStartTodo}
+                onDragEndTodo={handleDragEndTodo}
+                onMoveTodo={handleMoveTodo}
                 onSelectDate={handleSelectDateNoSwitch}
                 onCellDoubleClick={openCreateModal}
                 onEditTodo={openEditModal}

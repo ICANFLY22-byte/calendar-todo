@@ -11,6 +11,7 @@ import {
   expandTodosForRange,
   toggleOccurrenceCompleted,
 } from '../lib/recurrence';
+import { formatDayHeading } from '../lib/dateUtils';
 import {
   createTodo,
   deleteTodo,
@@ -508,6 +509,35 @@ export function useTodos({
     [editTodo]
   );
 
+  const moveTodoInstance = useCallback(
+    async (instance: CalendarTodoInstance, targetDate: string) => {
+      if (!targetDate || targetDate === instance.occurrenceDate) return;
+      const current = todosRef.current.find((t) => t.id === instance.todo.id) ?? instance.todo;
+      const heading = formatDayHeading(targetDate);
+
+      if (current.repeatType === 'none') {
+        await editTodo(current.id, { date: targetDate });
+        const verb = targetDate > instance.occurrenceDate ? '已顺延至' : '已移至';
+        callbacksRef.current.onSuccess?.(`${verb} ${heading}`);
+        return;
+      }
+
+      await Promise.all([
+        excludeTodoOccurrence(current, instance.occurrenceDate),
+        addTodo({
+          title: current.title,
+          date: targetDate,
+          color: current.color,
+          priority: current.priority,
+          note: current.note,
+          repeatType: 'none',
+        }),
+      ]);
+      callbacksRef.current.onSuccess?.(`已将当次重复待办移至 ${heading}`);
+    },
+    [editTodo, excludeTodoOccurrence, addTodo]
+  );
+
   const removeTodo = useCallback(
     async (id: string) => {
       const capturedScope = scopeVersionRef.current;
@@ -588,6 +618,7 @@ export function useTodos({
     editTodo,
     toggleTodo,
     excludeTodoOccurrence,
+    moveTodoInstance,
     removeTodo,
     migrateLocalToCloud,
   };

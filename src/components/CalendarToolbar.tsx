@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { TodoPriority } from '../types/todo';
 import { formatMonthTitle } from '../lib/dateUtils';
@@ -11,6 +11,7 @@ interface CalendarToolbarProps {
   priorityFilter: 'all' | TodoPriority;
   onPriorityFilterChange: (value: 'all' | TodoPriority) => void;
   isCloudSynced: boolean;
+  isDraggingTodo?: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onGoToday: () => void;
@@ -60,11 +61,49 @@ export const CalendarToolbar = memo(function CalendarToolbar({
   priorityFilter,
   onPriorityFilterChange,
   isCloudSynced,
+  isDraggingTodo = false,
   onPrevMonth,
   onNextMonth,
   onGoToday,
   onRefresh,
 }: CalendarToolbarProps) {
+  const [hoverNav, setHoverNav] = useState<'prev' | 'next' | null>(null);
+  const flipTimerRef = useRef<number | null>(null);
+
+  const clearFlipTimer = () => {
+    if (flipTimerRef.current !== null) {
+      window.clearTimeout(flipTimerRef.current);
+      flipTimerRef.current = null;
+    }
+    setHoverNav(null);
+  };
+
+  useEffect(() => {
+    if (!isDraggingTodo) {
+      clearFlipTimer();
+    }
+    return () => {
+      if (flipTimerRef.current !== null) {
+        window.clearTimeout(flipTimerRef.current);
+        flipTimerRef.current = null;
+      }
+    };
+  }, [isDraggingTodo]);
+
+  const handleNavDragEnter = (dir: 'prev' | 'next') => {
+    if (!isDraggingTodo || hoverNav === dir) return;
+    clearFlipTimer();
+    setHoverNav(dir);
+    flipTimerRef.current = window.setTimeout(() => {
+      flipTimerRef.current = null;
+      if (dir === 'prev') {
+        onPrevMonth();
+      } else {
+        onNextMonth();
+      }
+    }, 550);
+  };
+
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-4">
       {/* 左侧：醒目年月 + 胶囊翻月控制 */}
@@ -77,9 +116,29 @@ export const CalendarToolbar = memo(function CalendarToolbar({
           <button
             type="button"
             onClick={onPrevMonth}
+            onDragEnter={(e) => {
+              if (!isDraggingTodo) return;
+              e.preventDefault();
+              handleNavDragEnter('prev');
+            }}
+            onDragOver={(e) => {
+              if (!isDraggingTodo) return;
+              e.preventDefault();
+            }}
+            onDragLeave={() => {
+              if (hoverNav === 'prev') clearFlipTimer();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              clearFlipTimer();
+            }}
             aria-label="上个月"
-            title="上个月"
-            className="inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            title="上个月（拖动任务悬停可翻页）"
+            className={`inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+              hoverNav === 'prev'
+                ? 'bg-emerald-500/20 text-emerald-600 ring-2 ring-emerald-500/70 dark:text-emerald-300'
+                : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white'
+            }`}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -93,9 +152,29 @@ export const CalendarToolbar = memo(function CalendarToolbar({
           <button
             type="button"
             onClick={onNextMonth}
+            onDragEnter={(e) => {
+              if (!isDraggingTodo) return;
+              e.preventDefault();
+              handleNavDragEnter('next');
+            }}
+            onDragOver={(e) => {
+              if (!isDraggingTodo) return;
+              e.preventDefault();
+            }}
+            onDragLeave={() => {
+              if (hoverNav === 'next') clearFlipTimer();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              clearFlipTimer();
+            }}
             aria-label="下个月"
-            title="下个月"
-            className="inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            title="下个月（拖动任务悬停可翻页）"
+            className={`inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+              hoverNav === 'next'
+                ? 'bg-emerald-500/20 text-emerald-600 ring-2 ring-emerald-500/70 dark:text-emerald-300'
+                : 'text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white'
+            }`}
           >
             <ChevronRight className="h-4 w-4" />
           </button>

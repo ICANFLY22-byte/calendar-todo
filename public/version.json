@@ -1,8 +1,8 @@
 {
-  "version": "1.9.1",
-  "versionCode": 12,
-  "releaseNotes": "1. 修正设置弹窗底部同步引导文案（移除过时的 Vercel 描述，统一为网页/PWA）\n2. 更新 README 中 Android 正式签名 APK 下载与原子发版流程说明\n3. 包含 v1.9.0 全部多智能体交叉审计修复与稳定性增强",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.9.1.apk",
+  "version": "1.10.0",
+  "versionCode": 13,
+  "releaseNotes": "1. 新增任务拖拽改期功能：PC 端支持从月历格或左侧聚焦栏直接拖动待办到任意日期，未完成任务一键顺延（悬停翻月按钮自动切月）\n2. 手机端支持按住任务右侧拖动手柄，拖至顶部周历日期松手即改期（悬停 ‹ › 可跨周顺延）\n3. 重复待办拖至新日期自动「跳过当次并在目标日生成单次补做任务」，不影响原重复计划",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.10.0.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }

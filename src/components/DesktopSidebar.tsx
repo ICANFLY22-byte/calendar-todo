@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   Check,
   Flag,
+  GripVertical,
   Plus,
   Repeat,
   StickyNote,
@@ -28,6 +29,9 @@ interface DesktopSidebarProps {
   recurringCount: number;
   selectedItems: CalendarTodoInstance[];
   priorityFilter: 'all' | TodoPriority;
+  draggingInstance: CalendarTodoInstance | null;
+  onDragStartTodo: (instance: CalendarTodoInstance) => void;
+  onDragEndTodo: () => void;
   onJumpToday: () => void;
   onToggleHighFilter: () => void;
   onQuickAdd: (dateKey: string, title: string) => Promise<void>;
@@ -46,6 +50,9 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   recurringCount,
   selectedItems,
   priorityFilter,
+  draggingInstance,
+  onDragStartTodo,
+  onDragEndTodo,
   onJumpToday,
   onToggleHighFilter,
   onQuickAdd,
@@ -231,11 +238,24 @@ export const DesktopSidebar = memo(function DesktopSidebar({
               const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
               const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
 
+              const isBeingDragged = draggingInstance?.instanceKey === instance.instanceKey;
+
               return (
                 <div
                   key={instance.instanceKey}
                   role="button"
                   tabIndex={0}
+                  draggable
+                  onDragStart={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) {
+                      e.preventDefault();
+                      return;
+                    }
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', instance.instanceKey);
+                    onDragStartTodo(instance);
+                  }}
+                  onDragEnd={onDragEndTodo}
                   onClick={() => onEditTodo(instance)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -243,9 +263,10 @@ export const DesktopSidebar = memo(function DesktopSidebar({
                       onEditTodo(instance);
                     }
                   }}
-                  className={`group flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 shadow-2xs transition-all hover:-translate-y-[1px] hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                  title="点击编辑，拖动到右侧日历可改期"
+                  className={`group flex cursor-grab items-start gap-2 rounded-xl border p-2.5 shadow-2xs transition-all hover:-translate-y-[1px] hover:shadow-sm active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                     completed ? meta.pillCompletedClass : meta.pillClass
-                  }`}
+                  } ${isBeingDragged ? 'scale-[0.98] opacity-40' : ''}`}
                 >
                   <button
                     type="button"
@@ -293,6 +314,11 @@ export const DesktopSidebar = memo(function DesktopSidebar({
                       </div>
                     )}
                   </div>
+
+                  <GripVertical
+                    aria-hidden="true"
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-35 transition-opacity group-hover:opacity-80"
+                  />
                 </div>
               );
             })

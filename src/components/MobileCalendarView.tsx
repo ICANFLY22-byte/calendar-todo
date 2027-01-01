@@ -1,10 +1,11 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  GripVertical,
   Plus,
   Repeat,
   StickyNote,
@@ -50,6 +51,7 @@ interface MobileCalendarViewProps {
   onOpenCreateModal: (dateKey: string) => void;
   onEditTodo: (instance: CalendarTodoInstance) => void;
   onToggleTodo: (instance: CalendarTodoInstance) => void;
+  onMoveTodo: (instance: CalendarTodoInstance, targetDate: string) => void;
 }
 
 const MOBILE_FILTER_CHIPS: readonly {
@@ -106,13 +108,143 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   onOpenCreateModal,
   onEditTodo,
   onToggleTodo,
+  onMoveTodo,
 }: MobileCalendarViewProps) {
-  const weekDays = useMemo(
-    () => getWeekStripDays(selectedDate, todayKey),
-    [selectedDate, todayKey]
+  const [touchDrag, setTouchDrag] = useState<{
+    instance: CalendarTodoInstance;
+    pointerId: number;
+  } | null>(null);
+  const [hoverDropDate, setHoverDropDate] = useState<string | null>(null);
+  const [hoverWeekNav, setHoverWeekNav] = useState<'prev' | 'next' | null>(null);
+  const [dragWeekOffset, setDragWeekOffset] = useState(0);
+
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const hoverDropDateRef = useRef<string | null>(null);
+  const weekNavHoverRef = useRef<'prev' | 'next' | null>(null);
+  const weekNavTimerRef = useRef<number | null>(null);
+
+  const clearWeekNavTimer = () => {
+    if (weekNavTimerRef.current !== null) {
+      window.clearTimeout(weekNavTimerRef.current);
+      weekNavTimerRef.current = null;
+    }
+    weekNavHoverRef.current = null;
+    setHoverWeekNav(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (weekNavTimerRef.current !== null) {
+        window.clearTimeout(weekNavTimerRef.current);
+      }
+    };
+  }, []);
+
+  const displayedWeekAnchor = useMemo(
+    () => (dragWeekOffset === 0 ? selectedDate : addDays(selectedDate, dragWeekOffset)),
+    [selectedDate, dragWeekOffset]
   );
 
-  const selectedDateObj = useMemo(() => parseDateKey(selectedDate), [selectedDate]);
+  const weekDays = useMemo(
+    () => getWeekStripDays(displayedWeekAnchor, todayKey),
+    [displayedWeekAnchor, todayKey]
+  );
+
+  const selectedDateObj = useMemo(() => parseDateKey(displayedWeekAnchor), [displayedWeekAnchor]);
+
+  const updateGhostPosition = (clientX: number, clientY: number) => {
+    if (!ghostRef.current) return;
+    ghostRef.current.style.transform = `translate3d(${Math.round(clientX - 96)}px, ${Math.round(clientY - 56)}px, 0)`;
+  };
+
+  const resetTouchDrag = () => {
+    clearWeekNavTimer();
+    hoverDropDateRef.current = null;
+    setHoverDropDate(null);
+    setTouchDrag(null);
+    setDragWeekOffset(0);
+  };
+
+  const handleDragHandlePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    instance: CalendarTodoInstance
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 忽略不支持 pointer capture 的环境
+    }
+    hoverDropDateRef.current = null;
+    setHoverDropDate(null);
+    setDragWeekOffset(0);
+    setTouchDrag({ instance, pointerId: e.pointerId });
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(10);
+    }
+    window.requestAnimationFrame(() => updateGhostPosition(e.clientX, e.clientY));
+  };
+
+  const handleDragHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
+    e.preventDefault();
+    updateGhostPosition(e.clientX, e.clientY);
+
+    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const dropDayBtn = el?.closest<HTMLElement>('[data-drop-date]');
+    const nextDropDate = dropDayBtn?.dataset.dropDate ?? null;
+
+    if (nextDropDate !== hoverDropDateRef.current) {
+      hoverDropDateRef.current = nextDropDate;
+      setHoverDropDate(nextDropDate);
+    }
+
+    const navBtn = el?.closest<HTMLElement>('[data-drop-week-nav]');
+    const nextNav =
+      navBtn?.dataset.dropWeekNav === 'prev' || navBtn?.dataset.dropWeekNav === 'next'
+        ? navBtn.dataset.dropWeekNav
+        : null;
+
+    if (nextNav !== weekNavHoverRef.current) {
+      clearWeekNavTimer();
+      if (nextNav) {
+        weekNavHoverRef.current = nextNav;
+        setHoverWeekNav(nextNav);
+        weekNavTimerRef.current = window.setTimeout(() => {
+          weekNavTimerRef.current = null;
+          setDragWeekOffset((prev) => prev + (nextNav === 'prev' ? -7 : 7));
+        }, 550);
+      }
+    }
+  };
+
+  const handleDragHandlePointerUp = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    instance: CalendarTodoInstance
+  ) => {
+    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // 忽略已释放的 capture
+    }
+    const targetDate = hoverDropDateRef.current;
+    resetTouchDrag();
+    if (targetDate && targetDate !== instance.occurrenceDate) {
+      onMoveTodo(instance, targetDate);
+    }
+  };
+
+  const handleDragHandlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // 忽略已释放的 capture
+    }
+    resetTouchDrag();
+  };
   const completedCount = selectedItems.filter((item) => item.completed).length;
   const dayPct =
     selectedItems.length > 0 ? Math.round((completedCount / selectedItems.length) * 100) : 0;
@@ -173,9 +305,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               <div className="inline-flex items-center gap-0.5 rounded-lg border border-soft bg-black/[0.02] p-0.5 dark:bg-white/[0.03]">
                 <button
                   type="button"
+                  data-drop-week-nav="prev"
                   onClick={() => onSelectDate(addDays(selectedDate, -7))}
                   aria-label="上一周"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                    hoverWeekNav === 'prev'
+                      ? 'bg-emerald-500/20 text-emerald-600 ring-1 ring-emerald-500 dark:text-emerald-300'
+                      : 'text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]'
+                  }`}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -188,9 +325,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 </button>
                 <button
                   type="button"
+                  data-drop-week-nav="next"
                   onClick={() => onSelectDate(addDays(selectedDate, 7))}
                   aria-label="下一周"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                    hoverWeekNav === 'next'
+                      ? 'bg-emerald-500/20 text-emerald-600 ring-1 ring-emerald-500 dark:text-emerald-300'
+                      : 'text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]'
+                  }`}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -201,17 +343,24 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               {weekDays.map((day, idx) => {
                 const items = weekInstancesByDate.get(day.dateKey) ?? [];
                 const isSelected = day.dateKey === selectedDate;
+                const isDropHover =
+                  touchDrag !== null &&
+                  hoverDropDate === day.dateKey &&
+                  day.dateKey !== touchDrag.instance.occurrenceDate;
                 const dots = items.slice(0, 3);
 
                 return (
                   <button
                     key={day.dateKey}
                     type="button"
+                    data-drop-date={day.dateKey}
                     onClick={() => onSelectDate(day.dateKey)}
                     className={`flex cursor-pointer flex-col items-center rounded-xl py-1.5 transition-all ${
-                      isSelected
-                        ? 'bg-emerald-500/16 ring-1 ring-emerald-500/55 dark:bg-emerald-500/22'
-                        : 'active:bg-black/5 dark:active:bg-white/[0.06]'
+                      isDropHover
+                        ? 'scale-105 bg-emerald-500/25 ring-2 ring-emerald-500 dark:bg-emerald-500/30'
+                        : isSelected
+                          ? 'bg-emerald-500/16 ring-1 ring-emerald-500/55 dark:bg-emerald-500/22'
+                          : 'active:bg-black/5 dark:active:bg-white/[0.06]'
                     }`}
                   >
                     <span
@@ -259,6 +408,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               })}
             </div>
           </div>
+
+          {touchDrag && (
+            <div className="animate-fade-in mx-3 mt-2 shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-center text-[12px] font-semibold text-emerald-700 dark:text-emerald-200">
+              {hoverDropDate && hoverDropDate !== touchDrag.instance.occurrenceDate
+                ? `松手移至 ${formatDayHeading(hoverDropDate)}`
+                : '拖到上方日期松手即可改期（悬停 ‹ › 切换周）'}
+            </div>
+          )}
 
           {/* 当日标题 + 筛选 + 进度 */}
           <div className="shrink-0 px-3.5 pb-2 pt-3.5">
@@ -314,6 +471,9 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
                 const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
 
+                const isBeingTouchDragged =
+                  touchDrag?.instance.instanceKey === instance.instanceKey;
+
                 return (
                   <div
                     key={instance.instanceKey}
@@ -328,7 +488,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                     }}
                     className={`flex cursor-pointer items-start gap-2 rounded-2xl border px-3.5 py-3 shadow-xs transition-all active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                       completed ? meta.pillCompletedClass : meta.pillClass
-                    }`}
+                    } ${isBeingTouchDragged ? 'scale-[0.98] opacity-40' : ''}`}
                   >
                     <button
                       type="button"
@@ -388,6 +548,20 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                         </p>
                       )}
                     </div>
+
+                    <button
+                      type="button"
+                      aria-label="拖动修改日期"
+                      title="按住拖动到上方日期改期"
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => handleDragHandlePointerDown(e, instance)}
+                      onPointerMove={handleDragHandlePointerMove}
+                      onPointerUp={(e) => handleDragHandlePointerUp(e, instance)}
+                      onPointerCancel={handleDragHandlePointerCancel}
+                      className="flex h-9 w-8 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl opacity-50 transition-opacity active:cursor-grabbing active:bg-black/5 active:opacity-100 dark:active:bg-white/[0.08]"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </button>
                   </div>
                 );
               })
@@ -538,6 +712,20 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ==================== 移动端拖拽跟随浮层 ==================== */}
+      {touchDrag && (
+        <div
+          ref={ghostRef}
+          aria-hidden="true"
+          className={`pointer-events-none fixed left-0 top-0 z-50 flex w-48 items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold shadow-2xl ${
+            (COLOR_META[touchDrag.instance.todo.color] ?? COLOR_META.emerald).pillClass
+          }`}
+        >
+          <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-70" />
+          <span className="truncate">{touchDrag.instance.todo.title}</span>
         </div>
       )}
 

@@ -1,5 +1,5 @@
-import { memo } from 'react';
-import { Check, Plus, Repeat } from 'lucide-react';
+import { memo, useEffect, useState } from 'react';
+import { Check, GripVertical, Plus, Repeat } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { WEEKDAY_HEADERS, type CalendarDay } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
@@ -9,6 +9,10 @@ interface DesktopCalendarGridProps {
   selectedDate: string;
   sidebarOpen: boolean;
   instancesByDate: Map<string, CalendarTodoInstance[]>;
+  draggingInstance: CalendarTodoInstance | null;
+  onDragStartTodo: (instance: CalendarTodoInstance) => void;
+  onDragEndTodo: () => void;
+  onMoveTodo: (instance: CalendarTodoInstance, targetDate: string) => void;
   onSelectDate: (dateKey: string) => void;
   onCellDoubleClick: (dateKey: string) => void;
   onEditTodo: (instance: CalendarTodoInstance) => void;
@@ -23,6 +27,10 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
   selectedDate,
   sidebarOpen,
   instancesByDate,
+  draggingInstance,
+  onDragStartTodo,
+  onDragEndTodo,
+  onMoveTodo,
   onSelectDate,
   onCellDoubleClick,
   onEditTodo,
@@ -30,6 +38,13 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
   onOpenDayDetail,
 }: DesktopCalendarGridProps) {
   const rowCount = Math.ceil(days.length / 7);
+  const [dropTargetDate, setDropTargetDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draggingInstance) {
+      setDropTargetDate(null);
+    }
+  }, [draggingInstance]);
 
   const handleCellClick = (dateKey: string) => {
     if (sidebarOpen) {
@@ -72,24 +87,51 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
             const isLastColumn = (index + 1) % 7 === 0;
             const isLastRow = index >= (rowCount - 1) * 7;
             const isSelected = day.dateKey === selectedDate;
+            const isDropTarget =
+              draggingInstance !== null &&
+              dropTargetDate === day.dateKey &&
+              draggingInstance.occurrenceDate !== day.dateKey;
 
             return (
               <div
                 key={day.dateKey}
+                data-cal-date={day.dateKey}
                 onClick={() => handleCellClick(day.dateKey)}
                 onDoubleClick={() => onCellDoubleClick(day.dateKey)}
+                onDragOver={(e) => {
+                  if (!draggingInstance) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dropTargetDate !== day.dateKey) {
+                    setDropTargetDate(day.dateKey);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setDropTargetDate((prev) => (prev === day.dateKey ? null : prev));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDropTargetDate(null);
+                  if (draggingInstance && day.dateKey !== draggingInstance.occurrenceDate) {
+                    onMoveTodo(draggingInstance, day.dateKey);
+                  }
+                }}
                 className={`cal-cell group relative flex min-h-0 cursor-pointer flex-col p-1.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.035] ${
                   isLastColumn ? '' : 'border-r border-soft'
                 } ${isLastRow ? '' : 'border-b border-soft'} ${
-                  day.isToday
-                    ? 'bg-emerald-500/[0.06] dark:bg-emerald-500/[0.07]'
-                    : !day.isCurrentMonth
-                      ? 'bg-black/[0.02] dark:bg-black/20'
-                      : day.isWeekend
-                        ? 'bg-black/[0.015] dark:bg-white/[0.015]'
-                        : ''
+                  isDropTarget
+                    ? 'z-[2] bg-emerald-500/14 ring-2 ring-inset ring-emerald-500/75 dark:bg-emerald-500/18 dark:ring-emerald-400/75'
+                    : day.isToday
+                      ? 'bg-emerald-500/[0.06] dark:bg-emerald-500/[0.07]'
+                      : !day.isCurrentMonth
+                        ? 'bg-black/[0.02] dark:bg-black/20'
+                        : day.isWeekend
+                          ? 'bg-black/[0.015] dark:bg-white/[0.015]'
+                          : ''
                 } ${
-                  isSelected && sidebarOpen
+                  !isDropTarget && isSelected && sidebarOpen
                     ? 'z-[1] ring-1 ring-inset ring-emerald-500/50 dark:ring-emerald-400/45'
                     : ''
                 }`}
@@ -123,18 +165,24 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCellDoubleClick(day.dateKey);
-                    }}
-                    aria-label={`在 ${day.dateKey} 添加待办`}
-                    title="在此日期添加待办"
-                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-zinc-400 opacity-0 transition-all hover:bg-emerald-500/15 hover:text-emerald-600 group-hover:opacity-100 focus:opacity-100 dark:text-slate-400 dark:hover:text-emerald-300"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+                  {isDropTarget ? (
+                    <span className="rounded-md bg-emerald-500 px-1.5 py-[1px] text-[10px] font-semibold text-white shadow-2xs">
+                      松手移至
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCellDoubleClick(day.dateKey);
+                      }}
+                      aria-label={`在 ${day.dateKey} 添加待办`}
+                      title="在此日期添加待办"
+                      className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-zinc-400 opacity-0 transition-all hover:bg-emerald-500/15 hover:text-emerald-600 group-hover:opacity-100 focus:opacity-100 dark:text-slate-400 dark:hover:text-emerald-300"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {/* 彩色左侧边条待办列表 */}
@@ -155,11 +203,25 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                       .filter(Boolean)
                       .join('\n');
 
+                    const isBeingDragged = draggingInstance?.instanceKey === instance.instanceKey;
+
                     return (
                       <div
                         key={instance.instanceKey}
                         role="button"
                         tabIndex={0}
+                        draggable
+                        onDragStart={(e) => {
+                          if ((e.target as HTMLElement).closest('button')) {
+                            e.preventDefault();
+                            return;
+                          }
+                          e.stopPropagation();
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', instance.instanceKey);
+                          onDragStartTodo(instance);
+                        }}
+                        onDragEnd={onDragEndTodo}
                         onClick={(e) => {
                           e.stopPropagation();
                           onEditTodo(instance);
@@ -171,10 +233,10 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                             onEditTodo(instance);
                           }
                         }}
-                        title={tooltip}
-                        className={`group/item flex h-[23px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] border px-1.5 text-[12px] leading-none transition-all hover:translate-x-[1px] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                        title={`${tooltip}\n（可拖动到其他日期改期）`}
+                        className={`group/item flex h-[23px] shrink-0 cursor-grab items-center gap-1 rounded-[5px] border px-1.5 text-[12px] leading-none transition-all hover:translate-x-[1px] active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                           completed ? meta.pillCompletedClass : meta.pillClass
-                        }`}
+                        } ${isBeingDragged ? 'scale-[0.98] opacity-40' : ''}`}
                       >
                         <button
                           type="button"
@@ -215,6 +277,11 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                             strokeWidth={2.2}
                           />
                         )}
+
+                        <GripVertical
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover/item:opacity-55"
+                        />
                       </div>
                     );
                   })}
