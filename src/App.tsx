@@ -11,6 +11,7 @@ import {
 import { useTheme } from './hooks/useTheme';
 import { useAuth } from './hooks/useAuth';
 import { useTodos } from './hooks/useTodos';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { TopBar } from './components/TopBar';
 import { CalendarToolbar } from './components/CalendarToolbar';
 import { DesktopCalendarGrid } from './components/DesktopCalendarGrid';
@@ -19,6 +20,7 @@ import { TodoModal } from './components/TodoModal';
 import { DayDetailModal } from './components/DayDetailModal';
 import { AuthScreen } from './components/AuthScreen';
 import { CloudSettingsModal } from './components/CloudSettingsModal';
+import { UpdateModal } from './components/UpdateModal';
 
 interface ToastState {
   type: 'ok' | 'err';
@@ -28,6 +30,7 @@ interface ToastState {
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
   const auth = useAuth();
+  const appUpdate = useAppUpdate();
 
   const todayKey = useMemo(() => getTodayKey(), []);
   const initialDateObj = useMemo(() => parseDateKey(todayKey), [todayKey]);
@@ -156,12 +159,24 @@ export default function App() {
           config={auth.config}
           userEmail={null}
           forceLocalMode={auth.forceLocalMode}
+          isNativeAndroid={appUpdate.isNativeAndroid}
+          availableUpdate={appUpdate.availableUpdate}
+          checkingUpdate={appUpdate.checking}
+          updateMessage={appUpdate.checkMessage}
+          onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+          onOpenUpdate={appUpdate.openUpdateModal}
           onClose={() => setSettingsOpen(false)}
           onSaveConfig={auth.updateCloudConfig}
           onDisconnect={auth.disconnectCloud}
           onSignOut={auth.signOut}
           onMigrateLocal={todosState.migrateLocalToCloud}
           onResumeCloudMode={auth.resumeCloudMode}
+        />
+        <UpdateModal
+          open={appUpdate.modalOpen}
+          update={appUpdate.availableUpdate}
+          onDismiss={appUpdate.dismissForNow}
+          onSkip={appUpdate.skipThisVersion}
         />
       </>
     );
@@ -173,6 +188,7 @@ export default function App() {
         syncStatus={todosState.syncStatus}
         userEmail={auth.user?.email ?? null}
         isDark={isDark}
+        hasUpdate={Boolean(appUpdate.availableUpdate)}
         onToggleTheme={toggleTheme}
         onOpenAdd={() => openCreateModal(selectedDate)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -240,12 +256,25 @@ export default function App() {
         config={auth.config}
         userEmail={auth.user?.email ?? null}
         forceLocalMode={auth.forceLocalMode}
+        isNativeAndroid={appUpdate.isNativeAndroid}
+        availableUpdate={appUpdate.availableUpdate}
+        checkingUpdate={appUpdate.checking}
+        updateMessage={appUpdate.checkMessage}
+        onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+        onOpenUpdate={appUpdate.openUpdateModal}
         onClose={() => setSettingsOpen(false)}
         onSaveConfig={auth.updateCloudConfig}
         onDisconnect={auth.disconnectCloud}
         onSignOut={auth.signOut}
         onMigrateLocal={todosState.migrateLocalToCloud}
         onResumeCloudMode={auth.resumeCloudMode}
+      />
+
+      <UpdateModal
+        open={appUpdate.modalOpen}
+        update={appUpdate.availableUpdate}
+        onDismiss={appUpdate.dismissForNow}
+        onSkip={appUpdate.skipThisVersion}
       />
 
       {toast && (

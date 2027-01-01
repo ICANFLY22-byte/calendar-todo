@@ -15,6 +15,7 @@ interface TopBarProps {
   syncStatus: SyncStatus;
   userEmail?: string | null;
   isDark: boolean;
+  hasUpdate?: boolean;
   onToggleTheme: () => void;
   onOpenAdd: () => void;
   onOpenSettings: () => void;
@@ -55,6 +56,7 @@ export function TopBar({
   syncStatus,
   userEmail,
   isDark,
+  hasUpdate = false,
   onToggleTheme,
   onOpenAdd,
   onOpenSettings,
@@ -125,11 +127,17 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="账号与云同步设置"
-            title="账号与云同步设置"
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-transparent text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-[#9c9ca4] dark:hover:bg-[#27272c] dark:hover:text-[#ececef]"
+            aria-label={hasUpdate ? '账号与云同步设置（有新版本可用）' : '账号与云同步设置'}
+            title={hasUpdate ? '账号与云同步设置（发现新版本）' : '账号与云同步设置'}
+            className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-transparent text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-[#9c9ca4] dark:hover:bg-[#27272c] dark:hover:text-[#ececef]"
           >
             <Settings2 className="h-4 w-4" />
+            {hasUpdate && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-zinc-50 dark:ring-[#1b1b1e]"
+              />
+            )}
           </button>
         </div>
       </div>

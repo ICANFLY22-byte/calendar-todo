@@ -5,18 +5,31 @@ import {
   CloudOff,
   Loader2,
   LogOut,
+  RefreshCw,
+  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react';
 import type { SupabaseConfig } from '../types/todo';
 import { testSupabaseConnection } from '../lib/supabase';
 import { getLocalTodos } from '../lib/todoRepository';
+import {
+  CURRENT_APP_VERSION,
+  CURRENT_APP_VERSION_CODE,
+  type RemoteVersionInfo,
+} from '../lib/updateChecker';
 
 interface CloudSettingsModalProps {
   open: boolean;
   config: SupabaseConfig;
   userEmail: string | null;
   forceLocalMode: boolean;
+  isNativeAndroid: boolean;
+  availableUpdate: RemoteVersionInfo | null;
+  checkingUpdate: boolean;
+  updateMessage: string | null;
+  onCheckUpdate: () => void;
+  onOpenUpdate: () => void;
   onClose: () => void;
   onSaveConfig: (url: string, anonKey: string) => void;
   onDisconnect: () => Promise<void>;
@@ -30,6 +43,12 @@ export function CloudSettingsModal({
   config,
   userEmail,
   forceLocalMode,
+  isNativeAndroid,
+  availableUpdate,
+  checkingUpdate,
+  updateMessage,
+  onCheckUpdate,
+  onOpenUpdate,
   onClose,
   onSaveConfig,
   onDisconnect,
@@ -294,6 +313,62 @@ export function CloudSettingsModal({
               </button>
             </div>
           )}
+
+          {/* 应用版本与远程升级 */}
+          <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-[#2b2b32] dark:bg-[#151518]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-[13px] font-semibold text-zinc-900 dark:text-[#ececef]">
+                    应用版本与远程升级
+                  </p>
+                  <span className="rounded bg-zinc-200/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-[#25252c] dark:text-[#a1a1aa]">
+                    {isNativeAndroid ? 'Android 客户端' : 'Web / PWA'}
+                  </span>
+                </div>
+                <p className="mt-0.5 font-mono text-[12px] text-zinc-500 dark:text-[#8e8e93]">
+                  当前版本：v{CURRENT_APP_VERSION} (Build {CURRENT_APP_VERSION_CODE})
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={onCheckUpdate}
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-[#303038] dark:bg-[#1d1d22] dark:text-[#d4d4d8] dark:hover:bg-[#27272e]"
+              >
+                {checkingUpdate ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>检查更新</span>
+              </button>
+            </div>
+
+            {availableUpdate ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenUpdate();
+                }}
+                className="mt-2.5 flex w-full cursor-pointer items-center justify-between rounded-lg border border-emerald-500/35 bg-emerald-50 px-3 py-2 text-left text-[12px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100/80 dark:border-emerald-500/30 dark:bg-[#1d4431]/70 dark:text-[#c7f2da] dark:hover:bg-[#23533b]"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  发现新版本 v{availableUpdate.version} · 点击升级
+                </span>
+                <span className="text-[11px] opacity-80">前往下载</span>
+              </button>
+            ) : (
+              updateMessage && (
+                <p className="mt-2 text-[12px] text-zinc-500 dark:text-[#8e8e93]">
+                  {updateMessage}
+                </p>
+              )
+            )}
+          </div>
 
           {/* 简短引导 */}
           <div className="rounded-lg border border-zinc-200/60 bg-zinc-50/50 p-3 text-[12px] leading-relaxed text-zinc-500 dark:border-[#26262c] dark:bg-[#151518] dark:text-[#8e8e93]">

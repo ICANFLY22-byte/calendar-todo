@@ -1,12 +1,21 @@
+import fs from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const versionMeta = JSON.parse(
+  fs.readFileSync(new URL('./public/version.json', import.meta.url), 'utf-8')
+) as { version: string; versionCode: number };
+
 const base = process.env.VITE_BASE_PATH || '/';
 
 export default defineConfig({
   base,
+  define: {
+    __APP_VERSION__: JSON.stringify(versionMeta.version),
+    __APP_VERSION_CODE__: JSON.stringify(versionMeta.versionCode),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -40,6 +49,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        globIgnores: ['**/version.json'],
       },
     }),
   ],

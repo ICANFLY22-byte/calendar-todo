@@ -22,6 +22,8 @@ npm-debug.log*
 Thumbs.db
 
 # Android build artifacts (keep android/ project tracked for GitHub Actions APK builds)
+*.keystore
+*.jks
 android/app/build/
 android/build/
 android/.gradle/

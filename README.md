@@ -93,6 +93,22 @@ npm run cap:sync    # 构建并同步到 android/ 工程
 
 ---
 
+## 如何发布新版本（远程升级）
+
+手机端内置远程版本检查（启动后自动静默检查，设置页也支持手动点击「检查更新」）。后续每次发版只需改一个文件：
+
+1. 修改 [public/version.json](public/version.json)：
+   - `version`：递增版本号（如 `"1.2.0"`）
+   - `versionCode`：递增整数（如 `3`，**每次发版必须比上一版大**）
+   - `releaseNotes`：填写本次更新说明
+2. 将代码推送到 `main` 分支：
+   - **PC 端**：GitHub Pages 自动部署更新
+   - **手机端**：GitHub Actions 自动用固定签名密钥构建 Release APK 并更新 `latest` Release；手机打开 App 就会弹出升级提示，直接下载**覆盖安装**即可（无需卸载旧版）。
+
+> 本地签名密钥备份位于 `android-release.keystore`（已加入 `.gitignore`，请勿提交到公开仓库，并妥善保存）。
+
+---
+
 ## 目录结构
 
 ```text
