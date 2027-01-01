@@ -91,21 +91,23 @@ npm run cap:sync    # 构建并同步到 android/ 工程
    - `VITE_SUPABASE_ANON_KEY`
    > 如果不想在 GitHub Secrets 预置也没关系：APK 安装到手机后，直接点击右上角「云同步设置」手动粘贴 URL 和 Anon Key 同样可永久生效！
 3. 进入 GitHub 仓库的 **Actions** 页面，等待 **Build Android APK** 工作流运行完成（首次约 3–5 分钟）。
-4. 点进该次运行记录，在 **Artifacts** 区域下载 `daiban-android-apk`，解压出 `app-debug.apk` 发送到手机安装即可。
+4. 配置了正式签名密钥后，直接从仓库 **Releases → `latest`** 下载 `daiban-todo.apk`（或带版本号的 `daiban-todo-v<version>.apk`）发送到手机安装即可（支持后续免卸载覆盖升级）。若未配置签名密钥，CI 仅将未签名的 debug APK 保存为 Actions Artifact，不会覆盖 `latest` Release。
 
 ---
 
 ## 如何发布新版本（远程升级）
 
-手机端内置远程版本检查（启动后自动静默检查，设置页也支持手动点击「检查更新」）。后续每次发版只需改一个文件：
+手机端内置远程版本检查（启动后自动静默检查，设置页也支持手动点击「检查更新」）；PC/网页端 PWA 使用无感提示刷新机制。后续每次发版同步更新以下三个文件：
 
-1. 修改 [public/version.json](public/version.json)：
-   - `version`：递增版本号（如 `"1.2.0"`）
-   - `versionCode`：递增整数（如 `3`，**每次发版必须比上一版大**）
+1. [public/version.json](public/version.json)：
+   - `version`：递增版本号（如 `"1.9.1"`）
+   - `versionCode`：递增整数（如 `12`，**每次发版必须比上一版大**）
+   - `downloadUrl`：指向带版本号的 APK（如 `.../releases/download/latest/daiban-todo-v1.9.1.apk`）
    - `releaseNotes`：填写本次更新说明
-2. 将代码推送到 `main` 分支：
-   - **PC 端**：GitHub Pages 自动部署更新
-   - **手机端**：GitHub Actions 自动用固定签名密钥构建 Release APK 并更新 `latest` Release；手机打开 App 就会弹出升级提示，直接下载**覆盖安装**即可（无需卸载旧版）。
+2. [package.json](package.json) 中的 `version` 与 [vitest.config.ts](vitest.config.ts) 中的 `__APP_VERSION__` / `__APP_VERSION_CODE__`。
+3. 将代码推送到 `main` 分支：
+   - **Android 端**：`build-android-apk.yml` 先使用固定签名密钥构建 Release APK，上传带版本号与兼容名两个 APK 到 `latest` Release，再更新 `release-manifest` 分支并自动触发 GitHub Pages 刷新。
+   - **PC / 网页端**：`deploy-pages.yml` 自动部署更新并同步 `release-manifest` 中的 `version.json`，确保线上版本清单不会早于 APK 发布。
 
 > 本地签名密钥备份位于 `android-release.keystore`（已加入 `.gitignore`，请勿提交到公开仓库，并妥善保存）。
 
@@ -115,13 +117,15 @@ npm run cap:sync    # 构建并同步到 android/ 工程
 
 ```text
 .
-├── .github/workflows/build-android-apk.yml  # GitHub 云端自动打包 APK
+├── .github/workflows/
+│   ├── build-android-apk.yml                # GitHub 云端自动打包并原子发布 APK
+│   └── deploy-pages.yml                     # GitHub Pages 自动部署与版本清单同步
 ├── android/                                 # Capacitor Android 原生工程
-├── public/                                  # 图标与 PWA 静态资源
+├── public/                                  # 图标、version.json 与 PWA 静态资源
 ├── src/
 │   ├── components/                          # 月历、移动端面板、弹窗、登录页、云设置
-│   ├── hooks/                               # useTheme / useAuth / useTodos
-│   ├── lib/                                 # 日期工具 / Supabase / 数据仓库
+│   ├── hooks/                               # useTheme / useAuth / useTodos / useAppUpdate / useIsMobile
+│   ├── lib/                                 # 日期工具 / 重复规则 / Supabase / 数据仓库 / pwaUpdate
 │   ├── types/                               # 类型与 5 色主题样式令牌
 │   ├── App.tsx
 │   ├── index.css

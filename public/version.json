@@ -1,8 +1,8 @@
 {
-  "version": "1.9.0",
-  "versionCode": 11,
-  "releaseNotes": "1. 多智能体交叉审计深度修复：并发编辑串行队列、跨账号 SWR 缓存隔离、客户端 UUID 乐观更新与远程分页\n2. 离线体验与安全加固：弱网/离线过期 JWT 保留本地视图、退出登录本地兜底、禁用明文备份与远端 HTTP 配置\n3. 发布与移动端升级：修复发版竞态、支持 Android 15 Edge-to-Edge 安全区与实体返回键、PWA 改为无感提示刷新\n4. 界面与无障碍优化：修复 Tailwind 样式层覆盖与断点死区、翻月保留侧栏/今日计数、增大移动端触控热区",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.9.0.apk",
+  "version": "1.9.1",
+  "versionCode": 12,
+  "releaseNotes": "1. 修正设置弹窗底部同步引导文案（移除过时的 Vercel 描述，统一为网页/PWA）\n2. 更新 README 中 Android 正式签名 APK 下载与原子发版流程说明\n3. 包含 v1.9.0 全部多智能体交叉审计修复与稳定性增强",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.9.1.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }

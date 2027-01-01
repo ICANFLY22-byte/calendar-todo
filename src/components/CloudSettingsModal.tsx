@@ -422,7 +422,7 @@ export function CloudSettingsModal({
             <ol className="mt-1 list-inside list-decimal space-y-0.5">
               <li>在 Supabase 创建免费项目，在 SQL Editor 运行 <code className="rounded bg-zinc-200/70 px-1 dark:bg-[#26262c]">supabase/schema.sql</code></li>
               <li>在 Project Settings → API 复制 URL 和 anon public key 粘贴到上方</li>
-              <li>PC 端部署 Vercel、手机端安装 APK 后登录同一账号即可实时同步</li>
+              <li>PC 端打开网页/PWA、手机端安装 APK 后登录同一账号即可实时同步</li>
             </ol>
           </div>
         </div>
