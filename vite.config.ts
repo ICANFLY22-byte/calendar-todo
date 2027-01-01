@@ -16,6 +16,17 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(versionMeta.version),
     __APP_VERSION_CODE__: JSON.stringify(versionMeta.versionCode),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-supabase': ['@supabase/supabase-js'],
+          'vendor-icons': ['lucide-react'],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -26,8 +37,8 @@ export default defineConfig({
         name: '待办清单 - 日历待办同步',
         short_name: '待办清单',
         description: 'PC 与手机实时同步的月历待办清单',
-        theme_color: '#161618',
-        background_color: '#161618',
+        theme_color: '#0c0e13',
+        background_color: '#0c0e13',
         display: 'standalone',
         orientation: 'any',
         lang: 'zh-CN',

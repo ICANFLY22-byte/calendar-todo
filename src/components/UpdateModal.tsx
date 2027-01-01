@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Check, Copy, Download, ExternalLink, Sparkles, X } from 'lucide-react';
 import { CURRENT_APP_VERSION, type RemoteVersionInfo } from '../lib/updateChecker';
 
@@ -11,6 +11,15 @@ interface UpdateModalProps {
 
 export function UpdateModal({ open, update, onDismiss, onSkip }: UpdateModalProps) {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open || !update || update.forceUpdate) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDismiss();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, update, onDismiss]);
 
   if (!open || !update) return null;
 

@@ -63,4 +63,36 @@ describe('updateChecker', () => {
     clearSkippedVersion();
     expect(getSkippedVersion()).toBeNull();
   });
+
+  it('aborts hung requests on timeout and falls back to secondary URL', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              const abortErr = new Error('aborted');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+            });
+          })
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          version: '2.0.0',
+          versionCode: 10,
+          releaseNotes: 'fallback ok',
+          downloadUrl: 'https://example.com/v2.apk',
+        }),
+      } as Response);
+
+    const result = await fetchRemoteVersion(
+      ['https://slow.example/version.json', 'https://fast.example/version.json'],
+      30
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.version).toBe('2.0.0');
+    expect(result.versionCode).toBe(10);
+  });
 });

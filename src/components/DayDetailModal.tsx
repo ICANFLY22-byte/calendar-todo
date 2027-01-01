@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Plus, Repeat, X } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
@@ -25,6 +25,15 @@ export function DayDetailModal({
 }: DayDetailModalProps) {
   const [title, setTitle] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -54,12 +63,12 @@ export function DayDetailModal({
         onClick={(e) => e.stopPropagation()}
         className="surface-elevated animate-modal-in flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border shadow-2xl"
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-zinc-200/80 px-4 py-3 dark:border-[#2a2a30]">
+        <div className="flex shrink-0 items-center justify-between border-b border-soft px-4 py-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-[#ececef]">
+            <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white">
               {formatDayHeading(dateKey)}
             </h3>
-            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-600 tabular-nums dark:bg-[#27272e] dark:text-[#a1a1aa]">
+            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 tabular-nums dark:text-emerald-300">
               {items.length} 项
             </span>
           </div>
@@ -67,25 +76,25 @@ export function DayDetailModal({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-[#8e8e93] dark:hover:bg-[#2a2a30] dark:hover:text-[#ececef]"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 hover:bg-black/5 hover:text-zinc-900 dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="shrink-0 border-b border-zinc-200/60 p-3 dark:border-[#26262c]">
+        <form onSubmit={handleSubmit} className="shrink-0 border-b border-soft p-3">
           <div className="flex items-center gap-2">
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="快速添加待办，回车确认..."
-              className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-[#303038] dark:bg-[#141417] dark:text-[#ececef] dark:placeholder:text-[#5c5c66] dark:focus:bg-[#141417]"
+              className="surface-muted min-w-0 flex-1 rounded-xl border border-soft px-3 py-1.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500/70 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
             />
             <button
               type="submit"
               disabled={!title.trim() || submitting}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40 dark:bg-[#1d4431] dark:text-[#c7f2da] dark:ring-1 dark:ring-[#2d6d4d]"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm disabled:opacity-40"
             >
               <Plus className="h-4 w-4" />
             </button>

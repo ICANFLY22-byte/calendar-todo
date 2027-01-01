@@ -68,17 +68,21 @@ function isValidRemoteVersion(data: unknown): data is RemoteVersionInfo {
 }
 
 export async function fetchRemoteVersion(
-  urls: readonly string[] = VERSION_MANIFEST_URLS
+  urls: readonly string[] = VERSION_MANIFEST_URLS,
+  timeoutMs = 8000
 ): Promise<RemoteVersionInfo> {
   const timestamp = Date.now();
   let lastError: unknown = null;
 
   for (const baseUrl of urls) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
       const sep = baseUrl.includes('?') ? '&' : '?';
       const response = await fetch(`${baseUrl}${sep}t=${timestamp}`, {
         cache: 'no-store',
         headers: { Accept: 'application/json' },
+        signal: controller?.signal,
       });
       if (!response.ok) {
         lastError = new Error(`HTTP ${response.status}`);
@@ -101,7 +105,12 @@ export async function fetchRemoteVersion(
         forceUpdate: Boolean(data.forceUpdate),
       };
     } catch (err) {
-      lastError = err;
+      lastError =
+        err instanceof Error && err.name === 'AbortError' ? new Error('请求超时') : err;
+    } finally {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
     }
   }
 

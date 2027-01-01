@@ -30,6 +30,8 @@ interface UseTodosOptions {
   onSuccess?: (message: string) => void;
 }
 
+const FOCUS_REFRESH_THROTTLE_MS = 5000;
+
 function sortTodos(items: TodoItem[]): TodoItem[] {
   return [...items].sort((a, b) =>
     a.date === b.date ? a.createdAt.localeCompare(b.createdAt) : a.date.localeCompare(b.date)
@@ -47,14 +49,21 @@ export function useTodos({
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(userId ? 'syncing' : 'local');
+
+  const todosRef = useRef<TodoItem[]>([]);
   const rangeRef = useRef({ startDate, endDate });
   const callbacksRef = useRef({ onError, onSuccess });
+  const requestIdRef = useRef(0);
+  const lastFocusRefreshRef = useRef(0);
 
+  todosRef.current = todos;
   rangeRef.current = { startDate, endDate };
   callbacksRef.current = { onError, onSuccess };
 
   const loadTodos = useCallback(
     async (silent = false) => {
+      const reqId = ++requestIdRef.current;
+
       if (!enabled) {
         setTodos([]);
         setLoading(false);
@@ -71,9 +80,12 @@ export function useTodos({
 
       try {
         const items = await fetchTodosByRange(startDate, endDate, userId);
+        // 丢弃已过期的并发请求响应（防止快速翻月时旧数据覆盖新月份）
+        if (reqId !== requestIdRef.current) return;
         setTodos(sortTodos(items));
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
+        if (reqId !== requestIdRef.current) return;
         const msg = err instanceof Error ? err.message : '加载待办失败';
         setSyncStatus(
           userId
@@ -84,7 +96,7 @@ export function useTodos({
         );
         callbacksRef.current.onError?.(msg);
       } finally {
-        if (!silent) {
+        if (reqId === requestIdRef.current && !silent) {
           setLoading(false);
         }
       }
@@ -92,11 +104,14 @@ export function useTodos({
     [startDate, endDate, userId, enabled]
   );
 
+  const loadTodosRef = useRef(loadTodos);
+  loadTodosRef.current = loadTodos;
+
   useEffect(() => {
     void loadTodos(false);
   }, [loadTodos]);
 
-  // 云端模式：Realtime 实时监听 + 窗口聚焦/恢复联网自动同步
+  // 云端模式：稳定保持单条 Realtime WebSocket 连接（不随翻月反复断开重连）
   useEffect(() => {
     if (!enabled || !userId) return;
 
@@ -140,12 +155,15 @@ export function useTodos({
     );
 
     const handleRefresh = () => {
-      if (document.visibilityState === 'visible') {
-        void loadTodos(true);
-      }
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < FOCUS_REFRESH_THROTTLE_MS) return;
+      lastFocusRefreshRef.current = now;
+      void loadTodosRef.current(true);
     };
     const handleOnline = () => {
-      void loadTodos(true);
+      lastFocusRefreshRef.current = Date.now();
+      void loadTodosRef.current(true);
     };
     const handleOffline = () => {
       setSyncStatus('offline');
@@ -163,7 +181,7 @@ export function useTodos({
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [enabled, userId, loadTodos]);
+  }, [enabled, userId]);
 
   const instances = useMemo(
     () => expandTodosForRange(todos, startDate, endDate),
@@ -245,22 +263,21 @@ export function useTodos({
 
   const editTodo = useCallback(
     async (id: string, patch: UpdateTodoInput) => {
-      const snapshot = todos;
-      const target = snapshot.find((t) => t.id === id);
-      if (target) {
-        const nextRepeatType = patch.repeatType ?? target.repeatType;
+      const previousItem = todosRef.current.find((t) => t.id === id);
+      if (previousItem) {
+        const nextRepeatType = patch.repeatType ?? previousItem.repeatType;
         const next: TodoItem = {
-          ...target,
+          ...previousItem,
           ...patch,
-          title: patch.title !== undefined ? patch.title.trim() : target.title,
-          note: patch.note !== undefined ? patch.note.trim() : target.note,
+          title: patch.title !== undefined ? patch.title.trim() : previousItem.title,
+          note: patch.note !== undefined ? patch.note.trim() : previousItem.note,
           repeatType: nextRepeatType,
           repeatEndDate:
             nextRepeatType === 'none'
               ? null
               : patch.repeatEndDate !== undefined
                 ? patch.repeatEndDate || null
-                : target.repeatEndDate,
+                : previousItem.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
         const relevant = isTodoRelevantToRange(
@@ -292,14 +309,25 @@ export function useTodos({
         setSyncStatus(userId ? 'synced' : 'local');
         return updated;
       } catch (err) {
-        setTodos(snapshot);
+        // 按单条记录精确回滚，避免并发编辑时覆盖其他任务
+        if (previousItem) {
+          setTodos((prev) => {
+            const relevant = isTodoRelevantToRange(
+              previousItem,
+              rangeRef.current.startDate,
+              rangeRef.current.endDate
+            );
+            const filtered = prev.filter((t) => t.id !== id);
+            return relevant ? sortTodos([...filtered, previousItem]) : sortTodos(filtered);
+          });
+        }
         setSyncStatus(userId ? 'error' : 'local');
         const msg = err instanceof Error ? err.message : '更新待办失败';
         callbacksRef.current.onError?.(msg);
         throw err;
       }
     },
-    [todos, userId]
+    [userId]
   );
 
   const toggleTodo = useCallback(
@@ -321,7 +349,7 @@ export function useTodos({
 
   const removeTodo = useCallback(
     async (id: string) => {
-      const snapshot = todos;
+      const removedItem = todosRef.current.find((t) => t.id === id);
       setTodos((prev) => prev.filter((t) => t.id !== id));
       if (userId) setSyncStatus('syncing');
 
@@ -329,14 +357,19 @@ export function useTodos({
         await deleteTodo(id, userId);
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
-        setTodos(snapshot);
+        if (removedItem) {
+          setTodos((prev) => {
+            if (prev.some((t) => t.id === removedItem.id)) return prev;
+            return sortTodos([...prev, removedItem]);
+          });
+        }
         setSyncStatus(userId ? 'error' : 'local');
         const msg = err instanceof Error ? err.message : '删除待办失败';
         callbacksRef.current.onError?.(msg);
         throw err;
       }
     },
-    [todos, userId]
+    [userId]
   );
 
   const migrateLocalToCloud = useCallback(async () => {
@@ -344,7 +377,7 @@ export function useTodos({
     setSyncStatus('syncing');
     try {
       const count = await importLocalTodosToCloud(userId);
-      await loadTodos(true);
+      await loadTodosRef.current(true);
       if (count > 0) {
         callbacksRef.current.onSuccess?.(`已将 ${count} 条本地待办导入云端`);
       } else {
@@ -357,7 +390,7 @@ export function useTodos({
       callbacksRef.current.onError?.(msg);
       throw err;
     }
-  }, [userId, loadTodos]);
+  }, [userId]);
 
   return {
     todos,
@@ -365,7 +398,7 @@ export function useTodos({
     instancesByDate,
     loading,
     syncStatus,
-    refresh: () => loadTodos(true),
+    refresh: () => loadTodosRef.current(true),
     addTodo,
     editTodo,
     toggleTodo,

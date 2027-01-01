@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { CalendarTodoInstance, TodoPriority } from './types/todo';
 import {
@@ -17,11 +17,21 @@ import { CalendarToolbar } from './components/CalendarToolbar';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopCalendarGrid } from './components/DesktopCalendarGrid';
 import { MobileCalendarView } from './components/MobileCalendarView';
-import { TodoModal } from './components/TodoModal';
-import { DayDetailModal } from './components/DayDetailModal';
 import { AuthScreen } from './components/AuthScreen';
-import { CloudSettingsModal } from './components/CloudSettingsModal';
-import { UpdateModal } from './components/UpdateModal';
+
+// 按需懒加载非首屏弹窗，缩短 PC 与手机冷启动解析耗时
+const TodoModal = lazy(() =>
+  import('./components/TodoModal').then((m) => ({ default: m.TodoModal }))
+);
+const DayDetailModal = lazy(() =>
+  import('./components/DayDetailModal').then((m) => ({ default: m.DayDetailModal }))
+);
+const CloudSettingsModal = lazy(() =>
+  import('./components/CloudSettingsModal').then((m) => ({ default: m.CloudSettingsModal }))
+);
+const UpdateModal = lazy(() =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
 
 interface ToastState {
   type: 'ok' | 'err';
@@ -33,14 +43,28 @@ export default function App() {
   const auth = useAuth();
   const appUpdate = useAppUpdate();
 
-  const todayKey = useMemo(() => getTodayKey(), []);
-  const initialDateObj = useMemo(() => parseDateKey(todayKey), [todayKey]);
+  // 响应跨零点日期变化，保证长开窗口始终高亮真实「今天」
+  const [todayKey, setTodayKey] = useState<string>(() => getTodayKey());
+  useEffect(() => {
+    const syncToday = () => {
+      const current = getTodayKey();
+      setTodayKey((prev) => (prev === current ? prev : current));
+    };
+    const timer = window.setInterval(syncToday, 60 * 1000);
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
 
-  const [view, setView] = useState({
-    year: initialDateObj.getFullYear(),
-    month: initialDateObj.getMonth(),
+  const [view, setView] = useState(() => {
+    const now = parseDateKey(getTodayKey());
+    return { year: now.getFullYear(), month: now.getMonth() };
   });
-  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [todoModal, setTodoModal] = useState<{
@@ -161,20 +185,17 @@ export default function App() {
     setSelectedDate(todayKey);
   }, [todayKey]);
 
-  const handleSelectDate = useCallback(
-    (dateKey: string) => {
-      setSelectedDate(dateKey);
-      const parsed = parseDateKey(dateKey);
-      const nextYear = parsed.getFullYear();
-      const nextMonth = parsed.getMonth();
-      setView((prev) =>
-        prev.year === nextYear && prev.month === nextMonth
-          ? prev
-          : { year: nextYear, month: nextMonth }
-      );
-    },
-    []
-  );
+  const handleSelectDate = useCallback((dateKey: string) => {
+    setSelectedDate(dateKey);
+    const parsed = parseDateKey(dateKey);
+    const nextYear = parsed.getFullYear();
+    const nextMonth = parsed.getMonth();
+    setView((prev) =>
+      prev.year === nextYear && prev.month === nextMonth
+        ? prev
+        : { year: nextYear, month: nextMonth }
+    );
+  }, []);
 
   const openCreateModal = useCallback((dateKey: string) => {
     setSelectedDate(dateKey);
@@ -192,6 +213,51 @@ export default function App() {
     },
     [todosState]
   );
+
+  // PC 端快捷操作：N 新建 / T 回到今天 / [ 上月 / ] 下月
+  const anyModalOpen =
+    todoModal.open || dayDetailDate !== null || settingsOpen || appUpdate.modalOpen;
+  useEffect(() => {
+    if (!todosEnabled || anyModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'n') {
+        e.preventDefault();
+        openCreateModal(selectedDate);
+      } else if (key === 't') {
+        e.preventDefault();
+        handleGoToday();
+      } else if (e.key === '[') {
+        e.preventDefault();
+        handlePrevMonth();
+      } else if (e.key === ']') {
+        e.preventDefault();
+        handleNextMonth();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    todosEnabled,
+    anyModalOpen,
+    selectedDate,
+    openCreateModal,
+    handleGoToday,
+    handlePrevMonth,
+    handleNextMonth,
+  ]);
 
   // 云端配置已启用且正在校验登录态
   if (auth.isCloudActive && auth.loading) {
@@ -217,30 +283,36 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
           onUseLocalPreview={auth.enterLocalPreview}
         />
-        <CloudSettingsModal
-          open={settingsOpen}
-          config={auth.config}
-          userEmail={null}
-          forceLocalMode={auth.forceLocalMode}
-          isNativeAndroid={appUpdate.isNativeAndroid}
-          availableUpdate={appUpdate.availableUpdate}
-          checkingUpdate={appUpdate.checking}
-          updateMessage={appUpdate.checkMessage}
-          onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
-          onOpenUpdate={appUpdate.openUpdateModal}
-          onClose={() => setSettingsOpen(false)}
-          onSaveConfig={auth.updateCloudConfig}
-          onDisconnect={auth.disconnectCloud}
-          onSignOut={auth.signOut}
-          onMigrateLocal={todosState.migrateLocalToCloud}
-          onResumeCloudMode={auth.resumeCloudMode}
-        />
-        <UpdateModal
-          open={appUpdate.modalOpen}
-          update={appUpdate.availableUpdate}
-          onDismiss={appUpdate.dismissForNow}
-          onSkip={appUpdate.skipThisVersion}
-        />
+        <Suspense fallback={null}>
+          {settingsOpen && (
+            <CloudSettingsModal
+              open={settingsOpen}
+              config={auth.config}
+              userEmail={null}
+              forceLocalMode={auth.forceLocalMode}
+              isNativeAndroid={appUpdate.isNativeAndroid}
+              availableUpdate={appUpdate.availableUpdate}
+              checkingUpdate={appUpdate.checking}
+              updateMessage={appUpdate.checkMessage}
+              onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+              onOpenUpdate={appUpdate.openUpdateModal}
+              onClose={() => setSettingsOpen(false)}
+              onSaveConfig={auth.updateCloudConfig}
+              onDisconnect={auth.disconnectCloud}
+              onSignOut={auth.signOut}
+              onMigrateLocal={todosState.migrateLocalToCloud}
+              onResumeCloudMode={auth.resumeCloudMode}
+            />
+          )}
+          {appUpdate.modalOpen && (
+            <UpdateModal
+              open={appUpdate.modalOpen}
+              update={appUpdate.availableUpdate}
+              onDismiss={appUpdate.dismissForNow}
+              onSkip={appUpdate.skipThisVersion}
+            />
+          )}
+        </Suspense>
       </>
     );
   }
@@ -334,56 +406,66 @@ export default function App() {
         </div>
       </div>
 
-      <TodoModal
-        open={todoModal.open}
-        mode={todoModal.mode}
-        initialDate={todoModal.dateKey}
-        instance={todoModal.instance}
-        onClose={() => setTodoModal((prev) => ({ ...prev, open: false }))}
-        onCreate={todosState.addTodo}
-        onUpdate={todosState.editTodo}
-        onDelete={todosState.removeTodo}
-        onExcludeOccurrence={todosState.excludeTodoOccurrence}
-      />
+      <Suspense fallback={null}>
+        {todoModal.open && (
+          <TodoModal
+            open={todoModal.open}
+            mode={todoModal.mode}
+            initialDate={todoModal.dateKey}
+            instance={todoModal.instance}
+            onClose={() => setTodoModal((prev) => ({ ...prev, open: false }))}
+            onCreate={todosState.addTodo}
+            onUpdate={todosState.editTodo}
+            onDelete={todosState.removeTodo}
+            onExcludeOccurrence={todosState.excludeTodoOccurrence}
+          />
+        )}
 
-      <DayDetailModal
-        open={dayDetailDate !== null}
-        dateKey={dayDetailDate ?? selectedDate}
-        items={dayDetailDate ? (visibleInstancesByDate.get(dayDetailDate) ?? []) : []}
-        onClose={() => setDayDetailDate(null)}
-        onQuickAdd={handleQuickAdd}
-        onEditTodo={(instance) => {
-          setDayDetailDate(null);
-          openEditModal(instance);
-        }}
-        onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
-      />
+        {dayDetailDate !== null && (
+          <DayDetailModal
+            open={dayDetailDate !== null}
+            dateKey={dayDetailDate}
+            items={visibleInstancesByDate.get(dayDetailDate) ?? []}
+            onClose={() => setDayDetailDate(null)}
+            onQuickAdd={handleQuickAdd}
+            onEditTodo={(instance) => {
+              setDayDetailDate(null);
+              openEditModal(instance);
+            }}
+            onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+          />
+        )}
 
-      <CloudSettingsModal
-        open={settingsOpen}
-        config={auth.config}
-        userEmail={auth.user?.email ?? null}
-        forceLocalMode={auth.forceLocalMode}
-        isNativeAndroid={appUpdate.isNativeAndroid}
-        availableUpdate={appUpdate.availableUpdate}
-        checkingUpdate={appUpdate.checking}
-        updateMessage={appUpdate.checkMessage}
-        onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
-        onOpenUpdate={appUpdate.openUpdateModal}
-        onClose={() => setSettingsOpen(false)}
-        onSaveConfig={auth.updateCloudConfig}
-        onDisconnect={auth.disconnectCloud}
-        onSignOut={auth.signOut}
-        onMigrateLocal={todosState.migrateLocalToCloud}
-        onResumeCloudMode={auth.resumeCloudMode}
-      />
+        {settingsOpen && (
+          <CloudSettingsModal
+            open={settingsOpen}
+            config={auth.config}
+            userEmail={auth.user?.email ?? null}
+            forceLocalMode={auth.forceLocalMode}
+            isNativeAndroid={appUpdate.isNativeAndroid}
+            availableUpdate={appUpdate.availableUpdate}
+            checkingUpdate={appUpdate.checking}
+            updateMessage={appUpdate.checkMessage}
+            onCheckUpdate={() => void appUpdate.checkForUpdates({ manual: true })}
+            onOpenUpdate={appUpdate.openUpdateModal}
+            onClose={() => setSettingsOpen(false)}
+            onSaveConfig={auth.updateCloudConfig}
+            onDisconnect={auth.disconnectCloud}
+            onSignOut={auth.signOut}
+            onMigrateLocal={todosState.migrateLocalToCloud}
+            onResumeCloudMode={auth.resumeCloudMode}
+          />
+        )}
 
-      <UpdateModal
-        open={appUpdate.modalOpen}
-        update={appUpdate.availableUpdate}
-        onDismiss={appUpdate.dismissForNow}
-        onSkip={appUpdate.skipThisVersion}
-      />
+        {appUpdate.modalOpen && (
+          <UpdateModal
+            open={appUpdate.modalOpen}
+            update={appUpdate.availableUpdate}
+            onDismiss={appUpdate.dismissForNow}
+            onSkip={appUpdate.skipThisVersion}
+          />
+        )}
+      </Suspense>
 
       {toast && (
         <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 px-4">

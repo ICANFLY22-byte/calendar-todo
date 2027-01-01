@@ -71,6 +71,15 @@ export function CloudSettingsModal({
     setLocalCount(getLocalTodos().length);
   }, [open, config]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const isEnvLocked = config.source === 'env';
@@ -150,7 +159,7 @@ export function CloudSettingsModal({
 
         <div className="safe-bottom space-y-4 p-4">
           {/* 当前状态卡片 */}
-          <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-[#2b2b32] dark:bg-[#151518]">
+          <div className="surface-muted rounded-xl border border-soft p-3.5">
             <div className="flex items-start gap-2.5">
               {userEmail ? (
                 <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -227,7 +236,7 @@ export function CloudSettingsModal({
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://xxxxxxxxxxxx.supabase.co"
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none disabled:opacity-60 dark:border-[#303038] dark:bg-[#141417] dark:text-[#ececef] dark:placeholder:text-[#5c5c66] dark:focus:bg-[#141417]"
+                className="surface-muted w-full rounded-xl border border-soft px-3 py-2 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500/70 focus:outline-none disabled:opacity-60 dark:text-white dark:placeholder:text-slate-500"
               />
             </div>
 
@@ -241,7 +250,7 @@ export function CloudSettingsModal({
                 value={anonKey}
                 onChange={(e) => setAnonKey(e.target.value)}
                 placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                className="w-full resize-none rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-[12px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none disabled:opacity-60 dark:border-[#303038] dark:bg-[#141417] dark:text-[#ececef] dark:placeholder:text-[#5c5c66] dark:focus:bg-[#141417]"
+                className="surface-muted w-full resize-none rounded-xl border border-soft px-3 py-2 font-mono text-[12px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500/70 focus:outline-none disabled:opacity-60 dark:text-white dark:placeholder:text-slate-500"
               />
             </div>
 

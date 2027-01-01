@@ -550,7 +550,7 @@ export function MobileCalendarView({
             type="button"
             onClick={() => setActiveTab('today')}
             aria-current={activeTab === 'today' ? 'page' : undefined}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold transition-colors ${
+            className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               activeTab === 'today'
                 ? 'text-emerald-600 dark:text-emerald-300'
                 : 'text-zinc-500 dark:text-slate-400'
@@ -574,7 +574,7 @@ export function MobileCalendarView({
             type="button"
             onClick={() => setActiveTab('month')}
             aria-current={activeTab === 'month' ? 'page' : undefined}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold transition-colors ${
+            className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               activeTab === 'month'
                 ? 'text-emerald-600 dark:text-emerald-300'
                 : 'text-zinc-500 dark:text-slate-400'

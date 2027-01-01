@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
-  "versionCode": 6,
-  "releaseNotes": "1. 手机端全新双页架构：底部导航一键切换「当日计划」（单行周日历+大屏任务清单）与「全屏月历」（点击任意日期直达当天计划），彻底告别拥挤\n2. 全新 4 套精选皮肤（极光暗夜 / 星云暮紫 / 静谧晨光 / 清风薄荷）一键切换\n3. PC 端新增可折叠左侧边栏（本月环形进度+数据卡+当日聚焦）与全面美化弹窗",
+  "version": "1.6.0",
+  "versionCode": 7,
+  "releaseNotes": "1. 全面性能优化：代码分包与弹窗按需加载，首屏启动更轻快\n2. 同步引擎加固：修复快速翻月竞态与 WebSocket 重复重连，支持跨零点自动更新今日高亮\n3. 细节打磨：新增全局错误边界保护、更新检测超时回退、弹窗 Esc 快捷键及 PC 快捷键（N 新建 / T 今天 / [ ] 翻月）",
   "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
