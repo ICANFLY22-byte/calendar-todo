@@ -4,6 +4,7 @@ import type {
   RepeatType,
   TodoColor,
   TodoItem,
+  TodoPriority,
   UpdateTodoInput,
 } from '../types/todo';
 import { getTodayKey } from './dateUtils';
@@ -21,6 +22,8 @@ const VALID_REPEAT_TYPES: readonly RepeatType[] = [
   'monthly',
 ];
 
+const VALID_PRIORITIES: readonly TodoPriority[] = ['none', 'low', 'medium', 'high'];
+
 interface DbTodoRow {
   id: string;
   user_id: string;
@@ -28,6 +31,7 @@ interface DbTodoRow {
   date: string;
   completed: boolean;
   color: TodoColor;
+  priority?: TodoPriority | null;
   note: string;
   repeat_type?: RepeatType | null;
   repeat_end_date?: string | null;
@@ -39,6 +43,10 @@ interface DbTodoRow {
 
 function normalizeRepeatType(value: unknown): RepeatType {
   return VALID_REPEAT_TYPES.includes(value as RepeatType) ? (value as RepeatType) : 'none';
+}
+
+function normalizePriority(value: unknown): TodoPriority {
+  return VALID_PRIORITIES.includes(value as TodoPriority) ? (value as TodoPriority) : 'none';
 }
 
 function normalizeStringArray(value: unknown): string[] {
@@ -55,6 +63,7 @@ function normalizeTodoItem(raw: Partial<TodoItem> & { id: string; title: string;
     date: raw.date,
     completed: Boolean(raw.completed),
     color: raw.color ?? 'emerald',
+    priority: normalizePriority(raw.priority),
     note: raw.note ?? '',
     repeatType: normalizeRepeatType(raw.repeatType),
     repeatEndDate: raw.repeatEndDate ?? null,
@@ -73,6 +82,7 @@ function mapRowToTodo(row: DbTodoRow): TodoItem {
     date: row.date,
     completed: row.completed,
     color: row.color,
+    priority: normalizePriority(row.priority),
     note: row.note ?? '',
     repeatType: normalizeRepeatType(row.repeat_type),
     repeatEndDate: row.repeat_end_date ?? null,
@@ -100,6 +110,7 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       date: todayKey,
       completed: false,
       color: 'emerald',
+      priority: 'none',
       note: '本地预览模式已自动保存你的改动；配置 Supabase 后可与手机实时同步。',
       repeatType: 'none',
       repeatEndDate: null,
@@ -115,6 +126,7 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       date: todayKey,
       completed: false,
       color: 'emerald',
+      priority: 'none',
       note: '点击待办条本体可以修改标题、日期、重复规则、颜色标签或添加备注。',
       repeatType: 'none',
       repeatEndDate: null,
@@ -130,6 +142,7 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       date: todayKey,
       completed: false,
       color: 'emerald',
+      priority: 'none',
       note: '右上角可切换深/浅色主题，以及打开「云同步设置」。',
       repeatType: 'none',
       repeatEndDate: null,
@@ -193,6 +206,7 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
     date: input.date,
     completed: false,
     color: input.color ?? 'emerald',
+    priority: normalizePriority(input.priority),
     note: input.note?.trim() ?? '',
     repeatType,
     repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),
@@ -220,6 +234,7 @@ export function updateLocalTodo(id: string, patch: UpdateTodoInput): TodoItem {
     ...current,
     ...patch,
     title: patch.title !== undefined ? patch.title.trim() : current.title,
+    priority: patch.priority !== undefined ? normalizePriority(patch.priority) : current.priority,
     note: patch.note !== undefined ? patch.note.trim() : current.note,
     repeatType: nextRepeatType,
     repeatEndDate:
@@ -309,6 +324,7 @@ export async function createTodo(
       title,
       date: input.date,
       color: input.color ?? 'emerald',
+      priority: normalizePriority(input.priority),
       note: input.note?.trim() ?? '',
       repeat_type: repeatType,
       repeat_end_date: repeatType === 'none' ? null : (input.repeatEndDate || null),
@@ -346,6 +362,7 @@ export async function updateTodo(
   if (patch.date !== undefined) payload.date = patch.date;
   if (patch.completed !== undefined) payload.completed = patch.completed;
   if (patch.color !== undefined) payload.color = patch.color;
+  if (patch.priority !== undefined) payload.priority = normalizePriority(patch.priority);
   if (patch.note !== undefined) payload.note = patch.note.trim();
   if (patch.repeatType !== undefined) {
     const rt = normalizeRepeatType(patch.repeatType);
@@ -410,6 +427,7 @@ export async function importLocalTodosToCloud(userId: string): Promise<number> {
     date: item.date,
     completed: item.completed,
     color: item.color,
+    priority: item.priority,
     note: item.note ?? '',
     repeat_type: item.repeatType,
     repeat_end_date: item.repeatEndDate,

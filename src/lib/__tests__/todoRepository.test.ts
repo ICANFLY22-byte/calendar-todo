@@ -56,4 +56,27 @@ describe('todoRepository (local mode)', () => {
     clearLocalTodos();
     expect(() => createLocalTodo({ title: '   ', date: '2026-11-01' })).toThrow('待办内容不能为空');
   });
+
+  it('supports priority creation, update, and legacy local normalization', () => {
+    clearLocalTodos();
+    const created = createLocalTodo({
+      title: '紧急修复',
+      date: '2027-01-01',
+      priority: 'high',
+    });
+    expect(created.priority).toBe('high');
+
+    const updated = updateLocalTodo(created.id, { priority: 'low' });
+    expect(updated.priority).toBe('low');
+
+    // 模拟旧版本缺失 priority 与 repeat 字段的本地数据
+    localStorage.setItem(
+      LOCAL_TODOS_STORAGE_KEY,
+      JSON.stringify([{ id: 'legacy-1', title: '旧待办', date: '2027-01-02', completed: false }])
+    );
+    const normalized = getLocalTodos();
+    expect(normalized[0].priority).toBe('none');
+    expect(normalized[0].repeatType).toBe('none');
+    expect(normalized[0].completedDates).toEqual([]);
+  });
 });

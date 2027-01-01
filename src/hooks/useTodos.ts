@@ -25,6 +25,7 @@ interface UseTodosOptions {
   startDate: string;
   endDate: string;
   userId: string | null; // null 表示本地预览模式
+  enabled?: boolean;
   onError?: (message: string) => void;
   onSuccess?: (message: string) => void;
 }
@@ -35,7 +36,14 @@ function sortTodos(items: TodoItem[]): TodoItem[] {
   );
 }
 
-export function useTodos({ startDate, endDate, userId, onError, onSuccess }: UseTodosOptions) {
+export function useTodos({
+  startDate,
+  endDate,
+  userId,
+  enabled = true,
+  onError,
+  onSuccess,
+}: UseTodosOptions) {
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(userId ? 'syncing' : 'local');
@@ -47,6 +55,11 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
 
   const loadTodos = useCallback(
     async (silent = false) => {
+      if (!enabled) {
+        setTodos([]);
+        setLoading(false);
+        return;
+      }
       if (!silent) {
         setLoading(true);
       }
@@ -76,7 +89,7 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
         }
       }
     },
-    [startDate, endDate, userId]
+    [startDate, endDate, userId, enabled]
   );
 
   useEffect(() => {
@@ -85,7 +98,7 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
 
   // 云端模式：Realtime 实时监听 + 窗口聚焦/恢复联网自动同步
   useEffect(() => {
-    if (!userId) return;
+    if (!enabled || !userId) return;
 
     const unsubscribe = subscribeTodos(
       userId,
@@ -150,7 +163,7 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [userId, loadTodos]);
+  }, [enabled, userId, loadTodos]);
 
   const instances = useMemo(
     () => expandTodosForRange(todos, startDate, endDate),
@@ -182,6 +195,7 @@ export function useTodos({ startDate, endDate, userId, onError, onSuccess }: Use
         date: input.date,
         completed: false,
         color: input.color ?? 'emerald',
+        priority: input.priority ?? 'none',
         note: input.note?.trim() ?? '',
         repeatType,
         repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),

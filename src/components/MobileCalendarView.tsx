@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Plus, Repeat, StickyNote } from 'lucide-react';
-import { COLOR_META, type CalendarTodoInstance } from '../types/todo';
+import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import {
   formatDayHeading,
   WEEKDAY_HEADERS_SHORT,
@@ -38,9 +38,11 @@ export function MobileCalendarView({
     const trimmed = quickTitle.trim();
     if (!trimmed || submitting) return;
     setSubmitting(true);
+    setQuickTitle('');
     try {
       await onQuickAdd(selectedDate, trimmed);
-      setQuickTitle('');
+    } catch {
+      setQuickTitle(trimmed);
     } finally {
       setSubmitting(false);
     }
@@ -169,6 +171,7 @@ export function MobileCalendarView({
               {selectedItems.map((instance) => {
                 const { todo, completed, isRecurring } = instance;
                 const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
+                const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
                 return (
                   <div
                     key={instance.instanceKey}
@@ -199,8 +202,15 @@ export function MobileCalendarView({
                       >
                         {todo.title}
                       </p>
-                      {(isRecurring || todo.note) && (
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] opacity-75">
+                      {(todo.priority !== 'none' || isRecurring || todo.note) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] opacity-85">
+                          {todo.priority !== 'none' && (
+                            <span
+                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${priorityMeta.badgeClass}`}
+                            >
+                              {priorityMeta.label}优先
+                            </span>
+                          )}
                           {isRecurring && (
                             <span className="inline-flex items-center gap-1">
                               <Repeat className="h-3 w-3 shrink-0" />

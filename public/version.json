@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0",
-  "versionCode": 3,
-  "releaseNotes": "1. 新增重复待办功能：支持每天、工作日（周一至周五）、每周、每月重复及可选截止日期\n2. 重复待办支持按日独立勾选完成状态，互不影响\n3. 删除重复待办时可选择「仅删当天」或「删除全部系列」",
+  "version": "1.3.0",
+  "versionCode": 4,
+  "releaseNotes": "1. 新增任务优先级功能（高 / 中 / 低 / 无），高优先级任务自动置顶显示并带醒目标识\n2. 新增月历顶栏按优先级快速筛选\n3. 优化云端加载状态与手机端快速输入响应速度",
   "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false

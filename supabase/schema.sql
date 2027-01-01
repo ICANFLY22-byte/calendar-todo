@@ -11,6 +11,7 @@ create table if not exists public.todos (
   date date not null,
   completed boolean not null default false,
   color text not null default 'emerald' check (color in ('emerald', 'blue', 'amber', 'rose', 'violet')),
+  priority text not null default 'none' check (priority in ('none', 'low', 'medium', 'high')),
   note text not null default '',
   repeat_type text not null default 'none' check (repeat_type in ('none', 'daily', 'weekdays', 'weekly', 'monthly')),
   repeat_end_date date null,

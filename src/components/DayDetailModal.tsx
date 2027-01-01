@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Plus, Repeat, X } from 'lucide-react';
-import { COLOR_META, type CalendarTodoInstance } from '../types/todo';
+import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
 
@@ -33,9 +33,11 @@ export function DayDetailModal({
     const trimmed = title.trim();
     if (!trimmed || submitting) return;
     setSubmitting(true);
+    setTitle('');
     try {
       await onQuickAdd(dateKey, trimmed);
-      setTitle('');
+    } catch {
+      setTitle(trimmed);
     } finally {
       setSubmitting(false);
     }
@@ -99,6 +101,7 @@ export function DayDetailModal({
             items.map((instance) => {
               const { todo, completed, isRecurring } = instance;
               const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
+              const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
               return (
                 <div
                   key={instance.instanceKey}
@@ -119,6 +122,13 @@ export function DayDetailModal({
                   >
                     {completed && <Check className="h-3 w-3" strokeWidth={3} />}
                   </button>
+                  {todo.priority !== 'none' && (
+                    <span
+                      className={`shrink-0 rounded-[3px] border px-1 py-[1px] text-[10px] font-semibold leading-none ${priorityMeta.badgeClass}`}
+                    >
+                      {priorityMeta.shortLabel}
+                    </span>
+                  )}
                   <span
                     className={`min-w-0 flex-1 truncate font-medium ${
                       completed ? 'line-through opacity-75' : ''

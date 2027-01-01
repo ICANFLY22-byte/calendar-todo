@@ -17,6 +17,7 @@ function makeTodo(overrides: Partial<TodoItem>): TodoItem {
     date: '2027-01-01',
     completed: false,
     color: 'emerald',
+    priority: 'none',
     note: '',
     repeatType: 'none',
     repeatEndDate: null,
@@ -123,5 +124,17 @@ describe('recurrence engine', () => {
     );
     expect(formatRepeatSummary('weekly', '2027-01-04')).toBe('每周一');
     expect(formatRepeatSummary('monthly', '2027-01-15')).toBe('每月15日');
+  });
+
+  it('sorts same-day instances by priority (high > medium > low > none) then createdAt', () => {
+    const items: TodoItem[] = [
+      makeTodo({ id: 'n', title: '无', priority: 'none', createdAt: '2027-01-01T01:00:00Z' }),
+      makeTodo({ id: 'l', title: '低', priority: 'low', createdAt: '2027-01-01T02:00:00Z' }),
+      makeTodo({ id: 'h2', title: '高2', priority: 'high', createdAt: '2027-01-01T04:00:00Z' }),
+      makeTodo({ id: 'm', title: '中', priority: 'medium', createdAt: '2027-01-01T00:00:00Z' }),
+      makeTodo({ id: 'h1', title: '高1', priority: 'high', createdAt: '2027-01-01T03:00:00Z' }),
+    ];
+    const expanded = expandTodosForRange(items, '2027-01-01', '2027-01-01');
+    expect(expanded.map((i) => i.todo.id)).toEqual(['h1', 'h2', 'm', 'l', 'n']);
   });
 });

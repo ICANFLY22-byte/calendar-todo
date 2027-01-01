@@ -3,12 +3,15 @@ import { Check, Repeat, Trash2, X } from 'lucide-react';
 import {
   COLOR_META,
   COLOR_ORDER,
+  PRIORITY_META,
+  PRIORITY_ORDER,
   REPEAT_OPTIONS,
   type CalendarTodoInstance,
   type CreateTodoInput,
   type RepeatType,
   type TodoColor,
   type TodoItem,
+  type TodoPriority,
   type UpdateTodoInput,
 } from '../types/todo';
 import { formatRepeatSummary } from '../lib/recurrence';
@@ -42,6 +45,7 @@ export function TodoModal({
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(initialDate);
   const [color, setColor] = useState<TodoColor>('emerald');
+  const [priority, setPriority] = useState<TodoPriority>('none');
   const [note, setNote] = useState('');
   const [repeatType, setRepeatType] = useState<RepeatType>('none');
   const [repeatEndDate, setRepeatEndDate] = useState('');
@@ -58,6 +62,7 @@ export function TodoModal({
       setTitle(instance.todo.title);
       setDate(instance.todo.date);
       setColor(instance.todo.color);
+      setPriority(instance.todo.priority);
       setNote(instance.todo.note);
       setRepeatType(instance.todo.repeatType);
       setRepeatEndDate(instance.todo.repeatEndDate ?? '');
@@ -66,6 +71,7 @@ export function TodoModal({
       setTitle('');
       setDate(initialDate);
       setColor('emerald');
+      setPriority('none');
       setNote('');
       setRepeatType('none');
       setRepeatEndDate('');
@@ -110,6 +116,7 @@ export function TodoModal({
           title: trimmed,
           date,
           color,
+          priority,
           note,
           repeatType,
           repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
@@ -135,6 +142,7 @@ export function TodoModal({
           title: trimmed,
           date,
           color,
+          priority,
           note,
           repeatType,
           repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
@@ -264,6 +272,33 @@ export function TodoModal({
             </div>
           </div>
 
+          {/* 优先级 */}
+          <div>
+            <label className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-[#a1a1aa]">
+              优先级
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+              {PRIORITY_ORDER.map((p) => {
+                const meta = PRIORITY_META[p];
+                const active = priority === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPriority(p)}
+                    className={`h-8 cursor-pointer rounded-lg border text-[12px] font-medium transition-colors ${
+                      active
+                        ? meta.activeButtonClass
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-[#303038] dark:bg-[#141417] dark:text-[#9c9ca4] dark:hover:bg-[#222228]'
+                    }`}
+                  >
+                    {meta.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 重复规则 */}
           <div className="space-y-2.5 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-[#2a2a32] dark:bg-[#151519]">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -374,7 +409,7 @@ export function TodoModal({
                   onClick={handleDeleteTodayOnly}
                   className="inline-flex h-8 cursor-pointer items-center rounded-md border border-rose-300 bg-white px-3 text-[12px] font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/40 dark:bg-[#1e1a1c] dark:text-rose-300 dark:hover:bg-rose-500/20"
                 >
-                  仅删当天 ({occurrenceDate})
+                  仅删当天（{occurrenceDate}）
                 </button>
                 <button
                   type="button"

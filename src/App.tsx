@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { CalendarTodoInstance } from './types/todo';
+import type { CalendarTodoInstance, TodoPriority } from './types/todo';
 import {
   addMonths,
   getMonthGridDays,
@@ -55,6 +55,7 @@ export default function App() {
 
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [priorityFilter, setPriorityFilter] = useState<'all' | TodoPriority>('all');
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
@@ -79,27 +80,48 @@ export default function App() {
   const endDate = gridDays[gridDays.length - 1].dateKey;
 
   const activeUserId = auth.isCloudActive ? (auth.user?.id ?? null) : null;
+  const todosEnabled = !(auth.isCloudActive && (auth.loading || !auth.user));
 
   const todosState = useTodos({
     startDate,
     endDate,
     userId: activeUserId,
+    enabled: todosEnabled,
     onError: handleError,
     onSuccess: handleSuccess,
   });
+
+  const visibleInstances = useMemo(() => {
+    if (priorityFilter === 'all') return todosState.instances;
+    return todosState.instances.filter((item) => item.todo.priority === priorityFilter);
+  }, [todosState.instances, priorityFilter]);
+
+  const visibleInstancesByDate = useMemo(() => {
+    if (priorityFilter === 'all') return todosState.instancesByDate;
+    const map = new Map<string, CalendarTodoInstance[]>();
+    for (const item of visibleInstances) {
+      const list = map.get(item.occurrenceDate);
+      if (list) {
+        list.push(item);
+      } else {
+        map.set(item.occurrenceDate, [item]);
+      }
+    }
+    return map;
+  }, [priorityFilter, todosState.instancesByDate, visibleInstances]);
 
   const monthPrefix = getMonthPrefix(view.year, view.month);
   const { monthTotal, monthCompleted } = useMemo(() => {
     let total = 0;
     let completed = 0;
-    for (const instance of todosState.instances) {
+    for (const instance of visibleInstances) {
       if (instance.occurrenceDate.startsWith(monthPrefix)) {
         total += 1;
         if (instance.completed) completed += 1;
       }
     }
     return { monthTotal: total, monthCompleted: completed };
-  }, [todosState.instances, monthPrefix]);
+  }, [visibleInstances, monthPrefix]);
 
   const handlePrevMonth = useCallback(() => {
     setView((prev) => addMonths(prev.year, prev.month, -1));
@@ -199,6 +221,8 @@ export default function App() {
         month={view.month}
         monthTotal={monthTotal}
         monthCompleted={monthCompleted}
+        priorityFilter={priorityFilter}
+        onPriorityFilterChange={setPriorityFilter}
         isCloudSynced={Boolean(activeUserId)}
         onPrevMonth={handlePrevMonth}
         onNextMonth={handleNextMonth}
@@ -209,7 +233,7 @@ export default function App() {
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <DesktopCalendarGrid
           days={gridDays}
-          instancesByDate={todosState.instancesByDate}
+          instancesByDate={visibleInstancesByDate}
           onCellClick={openCreateModal}
           onEditTodo={openEditModal}
           onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
@@ -219,7 +243,7 @@ export default function App() {
         <MobileCalendarView
           days={gridDays}
           selectedDate={selectedDate}
-          instancesByDate={todosState.instancesByDate}
+          instancesByDate={visibleInstancesByDate}
           onSelectDate={setSelectedDate}
           onQuickAdd={handleQuickAdd}
           onEditTodo={openEditModal}
@@ -242,7 +266,7 @@ export default function App() {
       <DayDetailModal
         open={dayDetailDate !== null}
         dateKey={dayDetailDate ?? selectedDate}
-        items={dayDetailDate ? (todosState.instancesByDate.get(dayDetailDate) ?? []) : []}
+        items={dayDetailDate ? (visibleInstancesByDate.get(dayDetailDate) ?? []) : []}
         onClose={() => setDayDetailDate(null)}
         onQuickAdd={handleQuickAdd}
         onEditTodo={(instance) => {

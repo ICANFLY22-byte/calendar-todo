@@ -1,5 +1,57 @@
 export type TodoColor = 'emerald' | 'blue' | 'amber' | 'rose' | 'violet';
 
+export type TodoPriority = 'none' | 'low' | 'medium' | 'high';
+
+export const PRIORITY_ORDER: readonly TodoPriority[] = ['none', 'low', 'medium', 'high'];
+
+export const PRIORITY_RANK: Record<TodoPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+  none: 3,
+};
+
+export interface PriorityStyleMeta {
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  activeButtonClass: string;
+}
+
+export const PRIORITY_META: Record<TodoPriority, PriorityStyleMeta> = {
+  none: {
+    label: '无',
+    shortLabel: '',
+    badgeClass: '',
+    activeButtonClass:
+      'border-zinc-400 bg-zinc-200/80 text-zinc-900 dark:border-zinc-500 dark:bg-zinc-700/70 dark:text-[#ececef]',
+  },
+  low: {
+    label: '低',
+    shortLabel: '低',
+    badgeClass:
+      'bg-sky-500/15 text-sky-700 border-sky-300/80 dark:bg-sky-500/25 dark:text-sky-200 dark:border-sky-500/40',
+    activeButtonClass:
+      'border-sky-500/70 bg-sky-500/15 text-sky-700 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200',
+  },
+  medium: {
+    label: '中',
+    shortLabel: '中',
+    badgeClass:
+      'bg-amber-500/15 text-amber-800 border-amber-300/80 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-500/40',
+    activeButtonClass:
+      'border-amber-500/70 bg-amber-500/15 text-amber-800 dark:border-amber-400/60 dark:bg-amber-500/20 dark:text-amber-200',
+  },
+  high: {
+    label: '高',
+    shortLabel: '高',
+    badgeClass:
+      'bg-rose-500/15 text-rose-700 border-rose-300/80 dark:bg-rose-500/25 dark:text-rose-200 dark:border-rose-500/40',
+    activeButtonClass:
+      'border-rose-500/70 bg-rose-500/15 text-rose-700 dark:border-rose-400/60 dark:bg-rose-500/20 dark:text-rose-200',
+  },
+};
+
 export type RepeatType = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
 export const REPEAT_OPTIONS: readonly { value: RepeatType; label: string }[] = [
@@ -17,6 +69,7 @@ export interface TodoItem {
   date: string; // YYYY-MM-DD (开始日期 / 单次日期，本地时区)
   completed: boolean;
   color: TodoColor;
+  priority: TodoPriority;
   note: string;
   repeatType: RepeatType;
   repeatEndDate: string | null; // YYYY-MM-DD 或 null 表示永久重复
@@ -38,6 +91,7 @@ export interface CreateTodoInput {
   title: string;
   date: string; // YYYY-MM-DD
   color?: TodoColor;
+  priority?: TodoPriority;
   note?: string;
   repeatType?: RepeatType;
   repeatEndDate?: string | null;
@@ -48,6 +102,7 @@ export interface UpdateTodoInput {
   date?: string;
   completed?: boolean;
   color?: TodoColor;
+  priority?: TodoPriority;
   note?: string;
   repeatType?: RepeatType;
   repeatEndDate?: string | null;

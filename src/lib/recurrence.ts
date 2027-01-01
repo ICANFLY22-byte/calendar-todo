@@ -1,8 +1,9 @@
-import type {
-  CalendarTodoInstance,
-  RepeatType,
-  TodoItem,
-  UpdateTodoInput,
+import {
+  PRIORITY_RANK,
+  type CalendarTodoInstance,
+  type RepeatType,
+  type TodoItem,
+  type UpdateTodoInput,
 } from '../types/todo';
 import { formatDateKey, parseDateKey } from './dateUtils';
 
@@ -99,11 +100,16 @@ export function expandTodosForRange(
     }
   }
 
-  return instances.sort((a, b) =>
-    a.occurrenceDate === b.occurrenceDate
-      ? a.todo.createdAt.localeCompare(b.todo.createdAt)
-      : a.occurrenceDate.localeCompare(b.occurrenceDate)
-  );
+  return instances.sort((a, b) => {
+    if (a.occurrenceDate !== b.occurrenceDate) {
+      return a.occurrenceDate.localeCompare(b.occurrenceDate);
+    }
+    const prioDiff = PRIORITY_RANK[a.todo.priority] - PRIORITY_RANK[b.todo.priority];
+    if (prioDiff !== 0) {
+      return prioDiff;
+    }
+    return a.todo.createdAt.localeCompare(b.todo.createdAt);
+  });
 }
 
 export function formatRepeatSummary(
