@@ -1,0 +1,108 @@
+export type TodoColor = 'emerald' | 'blue' | 'amber' | 'rose' | 'violet';
+
+export interface TodoItem {
+  id: string;
+  userId: string;
+  title: string;
+  date: string; // YYYY-MM-DD (local date)
+  completed: boolean;
+  color: TodoColor;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTodoInput {
+  title: string;
+  date: string; // YYYY-MM-DD
+  color?: TodoColor;
+  note?: string;
+}
+
+export interface UpdateTodoInput {
+  title?: string;
+  date?: string;
+  completed?: boolean;
+  color?: TodoColor;
+  note?: string;
+}
+
+export type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export type ConfigSource = 'env' | 'storage' | 'none';
+
+export interface SupabaseConfig {
+  url: string;
+  anonKey: string;
+  source: ConfigSource;
+}
+
+export interface ColorStyleMeta {
+  label: string;
+  swatchClass: string;
+  dotClass: string;
+  pillClass: string;
+  pillCompletedClass: string;
+  checkBorderClass: string;
+  checkFillClass: string;
+}
+
+export const COLOR_ORDER: TodoColor[] = ['emerald', 'blue', 'amber', 'rose', 'violet'];
+
+export const COLOR_META: Record<TodoColor, ColorStyleMeta> = {
+  emerald: {
+    label: '翠绿',
+    swatchClass: 'bg-emerald-500',
+    dotClass: 'bg-emerald-500 dark:bg-emerald-400',
+    pillClass:
+      'bg-[#e6f7ee] hover:bg-[#d5f2e3] text-[#115e38] border-[#b7e4cc] dark:bg-[#1d4431] dark:hover:bg-[#23533b] dark:text-[#c7f2da] dark:border-[#2a6246]/70',
+    pillCompletedClass:
+      'bg-[#f1f5f3] text-[#6b7f75] border-[#dce6e1] dark:bg-[#172820] dark:text-[#6f9280] dark:border-[#22392d]',
+    checkBorderClass: 'border-emerald-600/60 dark:border-emerald-400/70',
+    checkFillClass: 'bg-emerald-600 border-emerald-600 dark:bg-emerald-500 dark:border-emerald-500 text-white',
+  },
+  blue: {
+    label: '蔚蓝',
+    swatchClass: 'bg-sky-500',
+    dotClass: 'bg-sky-500 dark:bg-sky-400',
+    pillClass:
+      'bg-[#e8f4fd] hover:bg-[#d7ebfb] text-[#0c4a6e] border-[#badcf7] dark:bg-[#18354b] dark:hover:bg-[#1e435e] dark:text-[#c6e6fb] dark:border-[#275171]/70',
+    pillCompletedClass:
+      'bg-[#f1f4f7] text-[#6d7c89] border-[#dce3ea] dark:bg-[#17222b] dark:text-[#6f8799] dark:border-[#22323f]',
+    checkBorderClass: 'border-sky-600/60 dark:border-sky-400/70',
+    checkFillClass: 'bg-sky-600 border-sky-600 dark:bg-sky-500 dark:border-sky-500 text-white',
+  },
+  amber: {
+    label: '琥珀',
+    swatchClass: 'bg-amber-500',
+    dotClass: 'bg-amber-500 dark:bg-amber-400',
+    pillClass:
+      'bg-[#fef5e4] hover:bg-[#fdecce] text-[#7c4308] border-[#f6d9a6] dark:bg-[#443118] dark:hover:bg-[#533c1e] dark:text-[#fae1b7] dark:border-[#694d26]/70',
+    pillCompletedClass:
+      'bg-[#f6f4ef] text-[#837a6c] border-[#e4ded4] dark:bg-[#272017] dark:text-[#8f806c] dark:border-[#392f22]',
+    checkBorderClass: 'border-amber-600/60 dark:border-amber-400/70',
+    checkFillClass: 'bg-amber-600 border-amber-600 dark:bg-amber-500 dark:border-amber-500 text-white',
+  },
+  rose: {
+    label: '绯红',
+    swatchClass: 'bg-rose-500',
+    dotClass: 'bg-rose-500 dark:bg-rose-400',
+    pillClass:
+      'bg-[#fdecef] hover:bg-[#fbdce2] text-[#881337] border-[#f6c1cb] dark:bg-[#47202a] dark:hover:bg-[#572733] dark:text-[#fbd0da] dark:border-[#6e3140]/70',
+    pillCompletedClass:
+      'bg-[#f7f2f3] text-[#847276] border-[#e6dde0] dark:bg-[#28191d] dark:text-[#917179] dark:border-[#3a252a]',
+    checkBorderClass: 'border-rose-600/60 dark:border-rose-400/70',
+    checkFillClass: 'bg-rose-600 border-rose-600 dark:bg-rose-500 dark:border-rose-500 text-white',
+  },
+  violet: {
+    label: '罗兰',
+    swatchClass: 'bg-violet-500',
+    dotClass: 'bg-violet-500 dark:bg-violet-400',
+    pillClass:
+      'bg-[#f2ecfe] hover:bg-[#e7dcfe] text-[#4c1d95] border-[#d4c1fa] dark:bg-[#31234d] dark:hover:bg-[#3c2b5e] dark:text-[#dfd2fc] dark:border-[#4b3675]/70',
+    pillCompletedClass:
+      'bg-[#f4f2f7] text-[#7c7487] border-[#e2dde8] dark:bg-[#201a2a] dark:text-[#847896] dark:border-[#30273f]',
+    checkBorderClass: 'border-violet-600/60 dark:border-violet-400/70',
+    checkFillClass: 'bg-violet-600 border-violet-600 dark:bg-violet-500 dark:border-violet-500 text-white',
+  },
+};

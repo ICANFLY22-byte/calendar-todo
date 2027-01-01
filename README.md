@@ -1,0 +1,115 @@
+# 待办清单（Calendar Todo）
+
+一款参考语雀暗色月历风格的跨端待办清单应用，支持 **PC 端（Web / PWA 独立桌面窗口）** 与 **手机端（Android 原生 APK）** 实时云端同步。
+
+## 核心功能
+
+- **暗色简约月历视图（支持深/浅色切换）**
+  - 周一至周日 7 列排布，每日格子内以紧凑色条展示待办（复刻语雀暗黑风格）。
+  - 支持「上月 / 下月 / 今天」快速切换及本月任务完成进度统计。
+- **双端自适应体验**
+  - **PC 端**：完整月历视图，点击日期格子直接新增、点击色条左侧方框勾选完成、点击色条编辑/删除、超额待办自动折叠为 `+N 项` 弹窗。
+  - **手机端**：小屏自动切换为「上方紧凑月历（圆点指示）+ 下方当日待办列表 + 快速输入框」，单手操作轻松不拥挤。
+- **多端实时同步与隐私保护**
+  - 基于 **Supabase**（免费层）：邮箱密码登录 + PostgreSQL RLS 行级安全隔离（仅本人可读写）+ Realtime 实时推送（PC 修改，手机秒级更新）。
+  - 内置 **本地预览模式**：未配置 Supabase 时也可零门槛直接体验与保存待办；配置云端后支持一键将本地待办导入云端。
+
+## 技术栈
+
+- React 19 + TypeScript + Vite 6 + Tailwind CSS v4
+- PWA (`vite-plugin-pwa`) — PC 浏览器一键安装为独立桌面应用
+- Capacitor 7 — Android 原生工程壳（通过 GitHub Actions 云端自动编译 APK）
+- Supabase — PostgreSQL + Auth + RLS + Realtime
+
+---
+
+## 本地运行
+
+```bash
+npm install
+npm run dev
+```
+
+打开终端提示的地址即可进入**本地预览模式**（如需连接云端，可复制 `.env.example` 为 `.env.local` 并填入密钥，或在界面右上角「云同步设置」中直接粘贴）。
+
+常用命令：
+
+```bash
+npm run typecheck   # TypeScript 类型检查
+npm run test        # 运行单元测试 (Vitest)
+npm run build       # 构建生产包 (dist/)
+npm run cap:sync    # 构建并同步到 android/ 工程
+```
+
+---
+
+## 第 1 步：配置免费 Supabase 云端同步
+
+1. 打开 [Supabase](https://supabase.com/) 并免费创建一个新项目（记住数据库密码，区域选离你较近的如 Singapore/Tokyo）。
+2. 在左侧菜单进入 **SQL Editor** → **New query**，将本项目的 [supabase/schema.sql](supabase/schema.sql) 全部复制进去并点击 **Run**。
+   - 会自动创建 `public.todos` 表、索引、`updated_at` 触发器、RLS 数据隔离策略，并开启 `supabase_realtime` 实时同步。
+3. 在左侧菜单进入 **Project Settings** → **API**，复制以下两个值：
+   - **Project URL**（类似 `https://xxxx.supabase.co`）
+   - **anon public key**（一段较长的 `eyJ...` 字符串）
+4. （可选但推荐，锁定为个人私用）
+   - 先用自己的邮箱在应用里注册并登录 1 次（如开启了邮箱验证，请先点击邮件链接完成验证，或在 Supabase **Authentication → Providers → Email** 关闭 *Confirm email*）。
+   - 然后在 Supabase **Authentication → Providers → Email** 关闭 **Allow new users to sign up**，这样别人即使拿到地址也无法注册。
+
+---
+
+## 第 2 步：部署 PC 端（Web + PWA）
+
+### 方式 A：GitHub Pages（推荐，免手机号验证）
+本仓库已内置 `.github/workflows/deploy-pages.yml` 自动部署工作流：
+1. 推送代码到 GitHub 仓库（免费账号需设为 Public 仓库）。
+2. 在 GitHub 仓库 **Settings → Pages** 中将 Build and deployment Source 设为 **GitHub Actions**。
+3. 在 **Settings → Secrets and variables → Actions** 中添加：
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+4. 触发 **Deploy to GitHub Pages** 工作流后，访问 `https://<你的用户名>.github.io/<仓库名>/` 即可；用 Chrome / Edge 点击地址栏右侧 **「安装应用」** 可固定到桌面。
+
+### 方式 B：Vercel（备选）
+1. 将本项目推送到你的 GitHub 仓库。
+2. 登录 [Vercel](https://vercel.com/) → **Add New Project** → 选择该仓库。
+3. 在 **Environment Variables** 中添加两个变量：
+   - `VITE_SUPABASE_URL` = 你的 Project URL
+   - `VITE_SUPABASE_ANON_KEY` = 你的 anon public key
+4. 点击 **Deploy**。
+5. 部署完成后，用 Chrome / Edge 打开你的 Vercel 网址，点击地址栏右侧的 **「安装应用」** 图标，即可将它固定到 PC 桌面/任务栏，像独立软件一样无地址栏运行！
+
+---
+
+## 第 3 步：获取 Android 原生 APK（GitHub 云端自动编译）
+
+本仓库已内置完整的 `android/` Capacitor 工程与 GitHub Actions 工作流（`.github/workflows/build-android-apk.yml`），**无需在本地安装几 GB 的 Android Studio / SDK**。
+
+1. 推送代码到 GitHub 仓库的 `main` 或 `master` 分支。
+2. （推荐）在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中添加同样的两个 Secret：
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+   > 如果不想在 GitHub Secrets 预置也没关系：APK 安装到手机后，直接点击右上角「云同步设置」手动粘贴 URL 和 Anon Key 同样可永久生效！
+3. 进入 GitHub 仓库的 **Actions** 页面，等待 **Build Android APK** 工作流运行完成（首次约 3–5 分钟）。
+4. 点进该次运行记录，在 **Artifacts** 区域下载 `daiban-android-apk`，解压出 `app-debug.apk` 发送到手机安装即可。
+
+---
+
+## 目录结构
+
+```text
+.
+├── .github/workflows/build-android-apk.yml  # GitHub 云端自动打包 APK
+├── android/                                 # Capacitor Android 原生工程
+├── public/                                  # 图标与 PWA 静态资源
+├── src/
+│   ├── components/                          # 月历、移动端面板、弹窗、登录页、云设置
+│   ├── hooks/                               # useTheme / useAuth / useTodos
+│   ├── lib/                                 # 日期工具 / Supabase / 数据仓库
+│   ├── types/                               # 类型与 5 色主题样式令牌
+│   ├── App.tsx
+│   ├── index.css
+│   └── main.tsx
+├── supabase/schema.sql                      # 一键建表 + RLS + Realtime SQL
+├── capacitor.config.ts
+├── vercel.json
+└── vite.config.ts
+```
