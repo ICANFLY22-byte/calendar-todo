@@ -53,7 +53,7 @@ export function AuthScreen({
   };
 
   return (
-    <div className="safe-top safe-bottom relative flex h-full w-full items-center justify-center bg-zinc-50 px-4 dark:bg-[#141416]">
+    <div className="app-canvas safe-top safe-bottom relative flex h-full w-full items-center justify-center px-4">
       <div className="absolute right-4 top-4 flex items-center gap-1.5">
         <button
           type="button"
@@ -74,7 +74,7 @@ export function AuthScreen({
         </button>
       </div>
 
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-[#2a2a30] dark:bg-[#1b1b1e]">
+      <div className="surface-elevated animate-modal-in w-full max-w-sm rounded-3xl border p-6 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.5)]">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600/12 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
             <CalendarCheck2 className="h-6 w-6" strokeWidth={2.2} />

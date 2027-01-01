@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="dark" data-skin="aurora">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#161618" />
+    <meta name="theme-color" content="#0c0e13" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -12,15 +12,27 @@
     <script>
       (function () {
         try {
-          var theme = localStorage.getItem('caltodo_theme');
-          var isDark = theme ? theme === 'dark' : true;
+          var skin = localStorage.getItem('caltodo_skin');
+          if (!skin) {
+            var legacy = localStorage.getItem('caltodo_theme');
+            skin = legacy === 'light' ? 'daylight' : 'aurora';
+          }
+          var map = {
+            aurora: { dark: true, color: '#0c0e13' },
+            nebula: { dark: true, color: '#0d0d16' },
+            daylight: { dark: false, color: '#f4f6fb' },
+            mint: { dark: false, color: '#f0f7f4' },
+          };
+          var cfg = map[skin] || map.aurora;
           var root = document.documentElement;
-          root.classList.toggle('dark', isDark);
+          root.dataset.skin = map[skin] ? skin : 'aurora';
+          root.classList.toggle('dark', cfg.dark);
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', isDark ? '#161618' : '#ffffff');
+            meta.setAttribute('content', cfg.color);
           }
         } catch (e) {
+          document.documentElement.dataset.skin = 'aurora';
           document.documentElement.classList.add('dark');
         }
       })();

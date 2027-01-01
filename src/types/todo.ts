@@ -14,6 +14,7 @@ export const PRIORITY_RANK: Record<TodoPriority, number> = {
 export interface PriorityStyleMeta {
   label: string;
   shortLabel: string;
+  dotClass: string;
   badgeClass: string;
   activeButtonClass: string;
 }
@@ -22,44 +23,48 @@ export const PRIORITY_META: Record<TodoPriority, PriorityStyleMeta> = {
   none: {
     label: '无',
     shortLabel: '',
+    dotClass: 'bg-zinc-400 dark:bg-zinc-500',
     badgeClass: '',
     activeButtonClass:
-      'border-zinc-400 bg-zinc-200/80 text-zinc-900 dark:border-zinc-500 dark:bg-zinc-700/70 dark:text-[#ececef]',
+      'border-zinc-400/80 bg-zinc-200/80 text-zinc-900 shadow-2xs dark:border-zinc-500/70 dark:bg-zinc-700/60 dark:text-zinc-100',
   },
   low: {
     label: '低',
     shortLabel: '低',
+    dotClass: 'bg-sky-500 dark:bg-sky-400',
     badgeClass:
-      'bg-sky-500/15 text-sky-700 border-sky-300/80 dark:bg-sky-500/25 dark:text-sky-200 dark:border-sky-500/40',
+      'bg-sky-500/15 text-sky-700 border-sky-400/40 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-400/35',
     activeButtonClass:
-      'border-sky-500/70 bg-sky-500/15 text-sky-700 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200',
+      'border-sky-500/70 bg-sky-500/14 text-sky-700 shadow-[0_0_0_1px_rgba(14,165,233,0.18)] dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-200',
   },
   medium: {
     label: '中',
     shortLabel: '中',
+    dotClass: 'bg-amber-500 dark:bg-amber-400',
     badgeClass:
-      'bg-amber-500/15 text-amber-800 border-amber-300/80 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-500/40',
+      'bg-amber-500/15 text-amber-800 border-amber-400/45 dark:bg-amber-500/22 dark:text-amber-200 dark:border-amber-400/35',
     activeButtonClass:
-      'border-amber-500/70 bg-amber-500/15 text-amber-800 dark:border-amber-400/60 dark:bg-amber-500/20 dark:text-amber-200',
+      'border-amber-500/70 bg-amber-500/14 text-amber-800 shadow-[0_0_0_1px_rgba(245,158,11,0.2)] dark:border-amber-400/60 dark:bg-amber-500/20 dark:text-amber-200',
   },
   high: {
     label: '高',
     shortLabel: '高',
+    dotClass: 'bg-rose-500 dark:bg-rose-400',
     badgeClass:
-      'bg-rose-500/15 text-rose-700 border-rose-300/80 dark:bg-rose-500/25 dark:text-rose-200 dark:border-rose-500/40',
+      'bg-rose-500/15 text-rose-700 border-rose-400/45 dark:bg-rose-500/22 dark:text-rose-200 dark:border-rose-400/40',
     activeButtonClass:
-      'border-rose-500/70 bg-rose-500/15 text-rose-700 dark:border-rose-400/60 dark:bg-rose-500/20 dark:text-rose-200',
+      'border-rose-500/75 bg-rose-500/15 text-rose-700 shadow-[0_0_0_1px_rgba(244,63,94,0.22)] dark:border-rose-400/65 dark:bg-rose-500/22 dark:text-rose-200',
   },
 };
 
 export type RepeatType = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
-export const REPEAT_OPTIONS: readonly { value: RepeatType; label: string }[] = [
-  { value: 'none', label: '不重复' },
-  { value: 'daily', label: '每天' },
-  { value: 'weekdays', label: '工作日（周一至周五）' },
-  { value: 'weekly', label: '每周' },
-  { value: 'monthly', label: '每月' },
+export const REPEAT_OPTIONS: readonly { value: RepeatType; label: string; shortLabel: string }[] = [
+  { value: 'none', label: '不重复', shortLabel: '不重复' },
+  { value: 'daily', label: '每天', shortLabel: '每天' },
+  { value: 'weekdays', label: '工作日（周一至周五）', shortLabel: '工作日' },
+  { value: 'weekly', label: '每周', shortLabel: '每周' },
+  { value: 'monthly', label: '每月', shortLabel: '每月' },
 ];
 
 export interface TodoItem {
@@ -124,6 +129,9 @@ export interface ColorStyleMeta {
   label: string;
   swatchClass: string;
   dotClass: string;
+  accentBarClass: string;
+  modalTopBarClass: string;
+  modalGlowClass: string;
   pillClass: string;
   pillCompletedClass: string;
   checkBorderClass: string;
@@ -135,56 +143,71 @@ export const COLOR_ORDER: TodoColor[] = ['emerald', 'blue', 'amber', 'rose', 'vi
 export const COLOR_META: Record<TodoColor, ColorStyleMeta> = {
   emerald: {
     label: '翠绿',
-    swatchClass: 'bg-emerald-500',
+    swatchClass: 'bg-gradient-to-br from-emerald-400 to-teal-600',
     dotClass: 'bg-emerald-500 dark:bg-emerald-400',
+    accentBarClass: 'border-l-emerald-500 dark:border-l-emerald-400',
+    modalTopBarClass: 'from-emerald-400 via-teal-400 to-cyan-400',
+    modalGlowClass: 'from-emerald-500/18 via-teal-500/8 to-transparent',
     pillClass:
-      'bg-[#e6f7ee] hover:bg-[#d5f2e3] text-[#115e38] border-[#b7e4cc] dark:bg-[#1d4431] dark:hover:bg-[#23533b] dark:text-[#c7f2da] dark:border-[#2a6246]/70',
+      'border-l-[3px] border-l-emerald-500 dark:border-l-emerald-400 bg-emerald-50/90 hover:bg-emerald-100/90 text-emerald-900 border-emerald-200/80 dark:bg-emerald-500/[0.13] dark:hover:bg-emerald-500/[0.2] dark:text-emerald-100 dark:border-emerald-400/20',
     pillCompletedClass:
-      'bg-[#f1f5f3] text-[#6b7f75] border-[#dce6e1] dark:bg-[#172820] dark:text-[#6f9280] dark:border-[#22392d]',
+      'border-l-[3px] border-l-emerald-500/35 bg-zinc-100/70 text-zinc-500 border-zinc-200/70 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/[0.06]',
     checkBorderClass: 'border-emerald-600/60 dark:border-emerald-400/70',
     checkFillClass: 'bg-emerald-600 border-emerald-600 dark:bg-emerald-500 dark:border-emerald-500 text-white',
   },
   blue: {
     label: '蔚蓝',
-    swatchClass: 'bg-sky-500',
+    swatchClass: 'bg-gradient-to-br from-sky-400 to-blue-600',
     dotClass: 'bg-sky-500 dark:bg-sky-400',
+    accentBarClass: 'border-l-sky-500 dark:border-l-sky-400',
+    modalTopBarClass: 'from-sky-400 via-blue-400 to-indigo-400',
+    modalGlowClass: 'from-sky-500/18 via-blue-500/8 to-transparent',
     pillClass:
-      'bg-[#e8f4fd] hover:bg-[#d7ebfb] text-[#0c4a6e] border-[#badcf7] dark:bg-[#18354b] dark:hover:bg-[#1e435e] dark:text-[#c6e6fb] dark:border-[#275171]/70',
+      'border-l-[3px] border-l-sky-500 dark:border-l-sky-400 bg-sky-50/90 hover:bg-sky-100/90 text-sky-900 border-sky-200/80 dark:bg-sky-500/[0.13] dark:hover:bg-sky-500/[0.2] dark:text-sky-100 dark:border-sky-400/20',
     pillCompletedClass:
-      'bg-[#f1f4f7] text-[#6d7c89] border-[#dce3ea] dark:bg-[#17222b] dark:text-[#6f8799] dark:border-[#22323f]',
+      'border-l-[3px] border-l-sky-500/35 bg-zinc-100/70 text-zinc-500 border-zinc-200/70 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/[0.06]',
     checkBorderClass: 'border-sky-600/60 dark:border-sky-400/70',
     checkFillClass: 'bg-sky-600 border-sky-600 dark:bg-sky-500 dark:border-sky-500 text-white',
   },
   amber: {
     label: '琥珀',
-    swatchClass: 'bg-amber-500',
+    swatchClass: 'bg-gradient-to-br from-amber-400 to-orange-500',
     dotClass: 'bg-amber-500 dark:bg-amber-400',
+    accentBarClass: 'border-l-amber-500 dark:border-l-amber-400',
+    modalTopBarClass: 'from-amber-400 via-orange-400 to-yellow-400',
+    modalGlowClass: 'from-amber-500/18 via-orange-500/8 to-transparent',
     pillClass:
-      'bg-[#fef5e4] hover:bg-[#fdecce] text-[#7c4308] border-[#f6d9a6] dark:bg-[#443118] dark:hover:bg-[#533c1e] dark:text-[#fae1b7] dark:border-[#694d26]/70',
+      'border-l-[3px] border-l-amber-500 dark:border-l-amber-400 bg-amber-50/90 hover:bg-amber-100/90 text-amber-900 border-amber-200/80 dark:bg-amber-500/[0.13] dark:hover:bg-amber-500/[0.2] dark:text-amber-100 dark:border-amber-400/20',
     pillCompletedClass:
-      'bg-[#f6f4ef] text-[#837a6c] border-[#e4ded4] dark:bg-[#272017] dark:text-[#8f806c] dark:border-[#392f22]',
+      'border-l-[3px] border-l-amber-500/35 bg-zinc-100/70 text-zinc-500 border-zinc-200/70 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/[0.06]',
     checkBorderClass: 'border-amber-600/60 dark:border-amber-400/70',
     checkFillClass: 'bg-amber-600 border-amber-600 dark:bg-amber-500 dark:border-amber-500 text-white',
   },
   rose: {
     label: '绯红',
-    swatchClass: 'bg-rose-500',
+    swatchClass: 'bg-gradient-to-br from-rose-400 to-pink-600',
     dotClass: 'bg-rose-500 dark:bg-rose-400',
+    accentBarClass: 'border-l-rose-500 dark:border-l-rose-400',
+    modalTopBarClass: 'from-rose-400 via-pink-400 to-fuchsia-400',
+    modalGlowClass: 'from-rose-500/18 via-pink-500/8 to-transparent',
     pillClass:
-      'bg-[#fdecef] hover:bg-[#fbdce2] text-[#881337] border-[#f6c1cb] dark:bg-[#47202a] dark:hover:bg-[#572733] dark:text-[#fbd0da] dark:border-[#6e3140]/70',
+      'border-l-[3px] border-l-rose-500 dark:border-l-rose-400 bg-rose-50/90 hover:bg-rose-100/90 text-rose-900 border-rose-200/80 dark:bg-rose-500/[0.13] dark:hover:bg-rose-500/[0.2] dark:text-rose-100 dark:border-rose-400/20',
     pillCompletedClass:
-      'bg-[#f7f2f3] text-[#847276] border-[#e6dde0] dark:bg-[#28191d] dark:text-[#917179] dark:border-[#3a252a]',
+      'border-l-[3px] border-l-rose-500/35 bg-zinc-100/70 text-zinc-500 border-zinc-200/70 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/[0.06]',
     checkBorderClass: 'border-rose-600/60 dark:border-rose-400/70',
     checkFillClass: 'bg-rose-600 border-rose-600 dark:bg-rose-500 dark:border-rose-500 text-white',
   },
   violet: {
     label: '罗兰',
-    swatchClass: 'bg-violet-500',
+    swatchClass: 'bg-gradient-to-br from-violet-400 to-purple-600',
     dotClass: 'bg-violet-500 dark:bg-violet-400',
+    accentBarClass: 'border-l-violet-500 dark:border-l-violet-400',
+    modalTopBarClass: 'from-violet-400 via-purple-400 to-indigo-400',
+    modalGlowClass: 'from-violet-500/18 via-purple-500/8 to-transparent',
     pillClass:
-      'bg-[#f2ecfe] hover:bg-[#e7dcfe] text-[#4c1d95] border-[#d4c1fa] dark:bg-[#31234d] dark:hover:bg-[#3c2b5e] dark:text-[#dfd2fc] dark:border-[#4b3675]/70',
+      'border-l-[3px] border-l-violet-500 dark:border-l-violet-400 bg-violet-50/90 hover:bg-violet-100/90 text-violet-900 border-violet-200/80 dark:bg-violet-500/[0.14] dark:hover:bg-violet-500/[0.22] dark:text-violet-100 dark:border-violet-400/20',
     pillCompletedClass:
-      'bg-[#f4f2f7] text-[#7c7487] border-[#e2dde8] dark:bg-[#201a2a] dark:text-[#847896] dark:border-[#30273f]',
+      'border-l-[3px] border-l-violet-500/35 bg-zinc-100/70 text-zinc-500 border-zinc-200/70 dark:bg-white/[0.03] dark:text-zinc-500 dark:border-white/[0.06]',
     checkBorderClass: 'border-violet-600/60 dark:border-violet-400/70',
     checkFillClass: 'bg-violet-600 border-violet-600 dark:bg-violet-500 dark:border-violet-500 text-white',
   },

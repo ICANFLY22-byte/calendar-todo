@@ -3,26 +3,74 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-  :root {
+  :root,
+  html[data-skin="daylight"] {
     color-scheme: light;
-    --bg-canvas: #ffffff;
-    --bg-surface: #f7f8fa;
-    --bg-elevated: #ffffff;
-    --border-subtle: #e5e7eb;
-    --text-primary: #18181b;
-    --text-secondary: #52525b;
-    --text-muted: #a1a1aa;
+    --app-bg: #f4f6fb;
+    --app-aura-1: rgba(56, 189, 248, 0.14);
+    --app-aura-2: rgba(16, 185, 129, 0.1);
+    --surface-panel: rgba(255, 255, 255, 0.78);
+    --surface-card: rgba(255, 255, 255, 0.9);
+    --surface-elevated: #ffffff;
+    --surface-muted: rgba(241, 245, 249, 0.72);
+    --border-soft: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #9ca3af;
+    --accent-rgb: 16, 185, 129;
   }
 
-  html.dark {
+  html[data-skin="mint"] {
+    color-scheme: light;
+    --app-bg: #eff7f3;
+    --app-aura-1: rgba(16, 185, 129, 0.15);
+    --app-aura-2: rgba(20, 184, 166, 0.12);
+    --surface-panel: rgba(250, 254, 252, 0.82);
+    --surface-card: rgba(255, 255, 255, 0.92);
+    --surface-elevated: #fcfffd;
+    --surface-muted: rgba(226, 242, 234, 0.65);
+    --border-soft: rgba(6, 78, 59, 0.09);
+    --border-strong: rgba(6, 78, 59, 0.15);
+    --text-primary: #0f281f;
+    --text-secondary: #3f6054;
+    --text-muted: #7d9b8f;
+    --accent-rgb: 16, 185, 129;
+  }
+
+  html.dark,
+  html[data-skin="aurora"] {
     color-scheme: dark;
-    --bg-canvas: #141416;
-    --bg-surface: #1b1b1e;
-    --bg-elevated: #202024;
-    --border-subtle: #2a2a2f;
-    --text-primary: #ececef;
-    --text-secondary: #9c9ca4;
-    --text-muted: #5a5a63;
+    --app-bg: #0c0e13;
+    --app-aura-1: rgba(16, 185, 129, 0.13);
+    --app-aura-2: rgba(56, 189, 248, 0.08);
+    --surface-panel: rgba(20, 23, 31, 0.82);
+    --surface-card: rgba(18, 21, 28, 0.86);
+    --surface-elevated: #171a22;
+    --surface-muted: rgba(12, 14, 19, 0.65);
+    --border-soft: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.13);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #526071;
+    --accent-rgb: 52, 211, 153;
+  }
+
+  html[data-skin="nebula"] {
+    color-scheme: dark;
+    --app-bg: #0d0d16;
+    --app-aura-1: rgba(139, 92, 246, 0.17);
+    --app-aura-2: rgba(236, 72, 153, 0.09);
+    --surface-panel: rgba(22, 20, 36, 0.82);
+    --surface-card: rgba(20, 18, 33, 0.86);
+    --surface-elevated: #1a172b;
+    --surface-muted: rgba(13, 12, 22, 0.65);
+    --border-soft: rgba(216, 180, 254, 0.11);
+    --border-strong: rgba(216, 180, 254, 0.18);
+    --text-primary: #f3f0ff;
+    --text-secondary: #a59ec2;
+    --text-muted: #625a82;
+    --accent-rgb: 167, 139, 250;
   }
 
   html,
@@ -43,12 +91,47 @@
       -apple-system,
       BlinkMacSystemFont,
       sans-serif;
-    background-color: var(--bg-canvas);
+    background-color: var(--app-bg);
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
   }
+}
+
+/* 氛围感双极光背景层 */
+.app-canvas {
+  background-color: var(--app-bg);
+  background-image:
+    radial-gradient(62% 52% at 8% -6%, var(--app-aura-1) 0%, transparent 64%),
+    radial-gradient(54% 46% at 94% 104%, var(--app-aura-2) 0%, transparent 64%);
+}
+
+.surface-panel {
+  background-color: var(--surface-panel);
+  border-color: var(--border-soft);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border-color: var(--border-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.surface-elevated {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-strong);
+}
+
+.surface-muted {
+  background-color: var(--surface-muted);
+}
+
+.border-soft {
+  border-color: var(--border-soft);
 }
 
 .safe-top {
@@ -59,7 +142,38 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* 细滚动条，贴合暗色简约风 */
+/* 细腻弹窗与切换微动画 */
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-modal-in {
+  animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 细滚动条 */
 .thin-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -70,10 +184,10 @@
 }
 
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.28);
+  background: rgba(148, 163, 184, 0.26);
   border-radius: 999px;
 }
 
 .thin-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.45);
+  background: rgba(148, 163, 184, 0.44);
 }

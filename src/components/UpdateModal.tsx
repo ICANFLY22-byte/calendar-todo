@@ -28,7 +28,7 @@ export function UpdateModal({ open, update, onDismiss, onSkip }: UpdateModalProp
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65 p-0 backdrop-blur-md sm:items-center sm:p-4"
       onClick={() => {
         if (!isForced) onDismiss();
       }}
@@ -38,7 +38,7 @@ export function UpdateModal({ open, update, onDismiss, onSkip }: UpdateModalProp
         aria-modal="true"
         aria-labelledby="update-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-2xl border border-zinc-200 bg-white shadow-2xl sm:rounded-xl dark:border-[#2e2e35] dark:bg-[#1c1c20]"
+        className="surface-elevated animate-modal-in w-full max-w-md overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3.5 dark:border-[#2a2a30]">
           <div className="flex items-center gap-2">

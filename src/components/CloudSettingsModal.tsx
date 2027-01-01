@@ -125,16 +125,16 @@ export function CloudSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-md sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-zinc-200 bg-white shadow-2xl thin-scroll sm:rounded-xl dark:border-[#2e2e35] dark:bg-[#1c1c20]"
+        className="surface-elevated animate-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border shadow-2xl thin-scroll sm:rounded-2xl"
       >
-        <div className="sticky top-0 flex items-center justify-between border-b border-zinc-200/80 bg-white px-4 py-3 dark:border-[#2a2a30] dark:bg-[#1c1c20]">
+        <div className="surface-elevated sticky top-0 z-10 flex items-center justify-between border-b border-soft px-5 py-3.5">
           <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-[#ececef]">
             账号与云同步设置
           </h3>

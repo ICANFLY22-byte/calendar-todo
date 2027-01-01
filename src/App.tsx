@@ -14,6 +14,7 @@ import { useTodos } from './hooks/useTodos';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { TopBar } from './components/TopBar';
 import { CalendarToolbar } from './components/CalendarToolbar';
+import { DesktopSidebar } from './components/DesktopSidebar';
 import { DesktopCalendarGrid } from './components/DesktopCalendarGrid';
 import { MobileCalendarView } from './components/MobileCalendarView';
 import { TodoModal } from './components/TodoModal';
@@ -28,7 +29,7 @@ interface ToastState {
 }
 
 export default function App() {
-  const { isDark, toggleTheme } = useTheme();
+  const { skin, setSkin, isDark, toggleTheme } = useTheme();
   const auth = useAuth();
   const appUpdate = useAppUpdate();
 
@@ -40,6 +41,7 @@ export default function App() {
     month: initialDateObj.getMonth(),
   });
   const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [todoModal, setTodoModal] = useState<{
     open: boolean;
@@ -111,17 +113,39 @@ export default function App() {
   }, [priorityFilter, todosState.instancesByDate, visibleInstances]);
 
   const monthPrefix = getMonthPrefix(view.year, view.month);
-  const { monthTotal, monthCompleted } = useMemo(() => {
-    let total = 0;
-    let completed = 0;
-    for (const instance of visibleInstances) {
-      if (instance.occurrenceDate.startsWith(monthPrefix)) {
-        total += 1;
-        if (instance.completed) completed += 1;
+  const { monthTotal, monthCompleted, highPriorityPending, todayPending, recurringCount } =
+    useMemo(() => {
+      let total = 0;
+      let completed = 0;
+      let highPending = 0;
+      let todayUnfinished = 0;
+      const recurringIds = new Set<string>();
+
+      for (const instance of todosState.instances) {
+        if (instance.occurrenceDate === todayKey && !instance.completed) {
+          todayUnfinished += 1;
+        }
+        if (instance.occurrenceDate.startsWith(monthPrefix)) {
+          total += 1;
+          if (instance.completed) {
+            completed += 1;
+          } else if (instance.todo.priority === 'high') {
+            highPending += 1;
+          }
+          if (instance.isRecurring) {
+            recurringIds.add(instance.todo.id);
+          }
+        }
       }
-    }
-    return { monthTotal: total, monthCompleted: completed };
-  }, [visibleInstances, monthPrefix]);
+
+      return {
+        monthTotal: total,
+        monthCompleted: completed,
+        highPriorityPending: highPending,
+        todayPending: todayUnfinished,
+        recurringCount: recurringIds.size,
+      };
+    }, [todosState.instances, monthPrefix, todayKey]);
 
   const handlePrevMonth = useCallback(() => {
     setView((prev) => addMonths(prev.year, prev.month, -1));
@@ -138,10 +162,12 @@ export default function App() {
   }, [todayKey]);
 
   const openCreateModal = useCallback((dateKey: string) => {
+    setSelectedDate(dateKey);
     setTodoModal({ open: true, mode: 'create', dateKey, instance: null });
   }, []);
 
   const openEditModal = useCallback((instance: CalendarTodoInstance) => {
+    setSelectedDate(instance.occurrenceDate);
     setTodoModal({ open: true, mode: 'edit', dateKey: instance.occurrenceDate, instance });
   }, []);
 
@@ -155,8 +181,8 @@ export default function App() {
   // 云端配置已启用且正在校验登录态
   if (auth.isCloudActive && auth.loading) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-zinc-50 dark:bg-[#141416]">
-        <div className="flex items-center gap-2 text-[14px] text-zinc-500 dark:text-[#8e8e93]">
+      <div className="app-canvas flex h-full w-full items-center justify-center">
+        <div className="surface-card flex items-center gap-2.5 rounded-2xl border px-5 py-3 text-[14px] text-zinc-600 shadow-lg dark:text-slate-300">
           <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
           <span>正在连接云端...</span>
         </div>
@@ -205,51 +231,84 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-white dark:bg-[#141416]">
+    <div className="app-canvas flex h-full w-full flex-col overflow-hidden">
       <TopBar
         syncStatus={todosState.syncStatus}
         userEmail={auth.user?.email ?? null}
-        isDark={isDark}
+        skin={skin}
+        sidebarOpen={sidebarOpen}
         hasUpdate={Boolean(appUpdate.availableUpdate)}
-        onToggleTheme={toggleTheme}
+        onSelectSkin={setSkin}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onOpenAdd={() => openCreateModal(selectedDate)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <CalendarToolbar
-        year={view.year}
-        month={view.month}
-        monthTotal={monthTotal}
-        monthCompleted={monthCompleted}
-        priorityFilter={priorityFilter}
-        onPriorityFilterChange={setPriorityFilter}
-        isCloudSynced={Boolean(activeUserId)}
-        onPrevMonth={handlePrevMonth}
-        onNextMonth={handleNextMonth}
-        onGoToday={handleGoToday}
-        onRefresh={() => void todosState.refresh()}
-      />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {sidebarOpen && (
+          <DesktopSidebar
+            todayKey={todayKey}
+            selectedDate={selectedDate}
+            monthTotal={monthTotal}
+            monthCompleted={monthCompleted}
+            todayPending={todayPending}
+            highPriorityPending={highPriorityPending}
+            recurringCount={recurringCount}
+            selectedItems={visibleInstancesByDate.get(selectedDate) ?? []}
+            priorityFilter={priorityFilter}
+            onJumpToday={handleGoToday}
+            onToggleHighFilter={() =>
+              setPriorityFilter((prev) => (prev === 'high' ? 'all' : 'high'))
+            }
+            onQuickAdd={handleQuickAdd}
+            onOpenCreateModal={openCreateModal}
+            onEditTodo={openEditModal}
+            onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+          />
+        )}
 
-      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <DesktopCalendarGrid
-          days={gridDays}
-          instancesByDate={visibleInstancesByDate}
-          onCellClick={openCreateModal}
-          onEditTodo={openEditModal}
-          onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
-          onOpenDayDetail={(dateKey) => setDayDetailDate(dateKey)}
-        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <CalendarToolbar
+            year={view.year}
+            month={view.month}
+            monthTotal={monthTotal}
+            monthCompleted={monthCompleted}
+            priorityFilter={priorityFilter}
+            onPriorityFilterChange={setPriorityFilter}
+            isCloudSynced={Boolean(activeUserId)}
+            onPrevMonth={handlePrevMonth}
+            onNextMonth={handleNextMonth}
+            onGoToday={handleGoToday}
+            onRefresh={() => void todosState.refresh()}
+          />
 
-        <MobileCalendarView
-          days={gridDays}
-          selectedDate={selectedDate}
-          instancesByDate={visibleInstancesByDate}
-          onSelectDate={setSelectedDate}
-          onQuickAdd={handleQuickAdd}
-          onEditTodo={openEditModal}
-          onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
-        />
-      </main>
+          <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DesktopCalendarGrid
+              days={gridDays}
+              selectedDate={selectedDate}
+              sidebarOpen={sidebarOpen}
+              instancesByDate={visibleInstancesByDate}
+              onSelectDate={setSelectedDate}
+              onCellDoubleClick={openCreateModal}
+              onEditTodo={openEditModal}
+              onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+              onOpenDayDetail={(dateKey) => setDayDetailDate(dateKey)}
+            />
+
+            <MobileCalendarView
+              days={gridDays}
+              selectedDate={selectedDate}
+              monthTotal={monthTotal}
+              monthCompleted={monthCompleted}
+              instancesByDate={visibleInstancesByDate}
+              onSelectDate={setSelectedDate}
+              onQuickAdd={handleQuickAdd}
+              onEditTodo={openEditModal}
+              onToggleTodo={(instance) => void todosState.toggleTodo(instance)}
+            />
+          </main>
+        </div>
+      </div>
 
       <TodoModal
         open={todoModal.open}
@@ -305,10 +364,10 @@ export default function App() {
       {toast && (
         <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 px-4">
           <div
-            className={`rounded-lg border px-3.5 py-2 text-[13px] font-medium shadow-lg backdrop-blur ${
+            className={`animate-fade-in rounded-xl border px-4 py-2 text-[13px] font-medium shadow-xl backdrop-blur-md ${
               toast.type === 'err'
-                ? 'border-rose-300 bg-rose-50/95 text-rose-700 dark:border-rose-500/40 dark:bg-[#2a171c]/95 dark:text-rose-200'
-                : 'border-emerald-300 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-[#172c22]/95 dark:text-emerald-200'
+                ? 'border-rose-400/40 bg-rose-50/95 text-rose-700 dark:bg-[#2a171c]/95 dark:text-rose-200'
+                : 'border-emerald-400/40 bg-emerald-50/95 text-emerald-800 dark:bg-[#132920]/95 dark:text-emerald-200'
             }`}
           >
             {toast.text}
