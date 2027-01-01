@@ -1,7 +1,7 @@
 {
-  "version": "1.8.0",
-  "versionCode": 9,
-  "releaseNotes": "1. 冷启动秒开优化：缓存已登录态与待办快照，重新打开免「正在连接云端」等待，首帧 0ms 直达日历\n2. 手机端 DOM 减负 65%：按设备尺寸精准按需挂载视图，彻底消除隐藏桌面端带来的双倍渲染开销\n3. 交互与算法全面提速：快速输入框状态隔离打字零卡顿、重复规则展开提速 10 倍、缓存写入异步化不阻塞点击渲染",
+  "version": "1.8.1",
+  "versionCode": 10,
+  "releaseNotes": "1. 修复连续删除待办后弹窗按钮偶发停留在「保存中」的问题\n2. 保留 v1.8.0 全部极速优化（首帧 0ms 秒开、按设备按需挂载、打字零重绘、重复展开提速 10 倍）",
   "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false

@@ -58,6 +58,7 @@ export function TodoModal({
     if (!open) return;
     setError('');
     setConfirmDeleteSeries(false);
+    setSubmitting(false);
     if (mode === 'edit' && instance) {
       setTitle(instance.todo.title);
       setDate(instance.todo.date);
@@ -152,15 +153,13 @@ export function TodoModal({
   };
 
   const handleDeleteSeries = () => {
-    if (!todo || submitting) return;
-    setSubmitting(true);
+    if (!todo) return;
     onClose();
     void onDelete(todo.id).catch(() => {});
   };
 
   const handleDeleteTodayOnly = () => {
-    if (!todo || submitting) return;
-    setSubmitting(true);
+    if (!todo) return;
     onClose();
     void onExcludeOccurrence(todo, occurrenceDate).catch(() => {});
   };
