@@ -9,6 +9,7 @@ import {
   Palette,
   PanelLeft,
   Plus,
+  RefreshCw,
   Settings2,
 } from 'lucide-react';
 import type { SyncStatus } from '../types/todo';
@@ -20,6 +21,8 @@ interface TopBarProps {
   skin: ThemeSkin;
   sidebarOpen: boolean;
   hasUpdate?: boolean;
+  isCloudSynced?: boolean;
+  onRefresh?: () => void;
   onSelectSkin: (skin: ThemeSkin) => void;
   onToggleSidebar: () => void;
   onOpenAdd: () => void;
@@ -60,6 +63,8 @@ export const TopBar = memo(function TopBar({
   skin,
   sidebarOpen,
   hasUpdate = false,
+  isCloudSynced = false,
+  onRefresh,
   onSelectSkin,
   onToggleSidebar,
   onOpenAdd,
@@ -133,16 +138,29 @@ export const TopBar = memo(function TopBar({
           <button
             type="button"
             onClick={onOpenSettings}
+            aria-label={`同步状态：${badge.label}，点击管理云同步`}
             title={userEmail ? `已登录：${userEmail}（点击管理云同步）` : '点击配置云端实时同步'}
             className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${badge.className}`}
           >
             {renderSyncIcon()}
-            <span className="hidden xs:inline sm:inline">{badge.label}</span>
+            <span className="inline">{badge.label}</span>
           </button>
         </div>
 
-        {/* 右侧：新增 + 主题皮肤选择器 + 设置 */}
+        {/* 右侧：新增 + 移动端刷新 + 主题皮肤选择器 + 设置 */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {isCloudSynced && onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="立即同步刷新"
+              title="立即同步刷新"
+              className="inline-flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-xl border border-soft bg-white/40 text-zinc-600 transition-colors hover:bg-black/5 hover:text-emerald-600 md:hidden dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-emerald-300"
+            >
+              <RefreshCw className={`h-4 w-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenAdd}
@@ -160,6 +178,8 @@ export const TopBar = memo(function TopBar({
               type="button"
               onClick={() => setSkinMenuOpen((v) => !v)}
               aria-label="切换皮肤主题"
+              aria-haspopup="menu"
+              aria-expanded={skinMenuOpen}
               title={`皮肤主题：${THEME_SKINS[skin].label}`}
               className={`inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-xl border px-2 text-[12px] font-medium transition-colors ${
                 skinMenuOpen
@@ -174,6 +194,7 @@ export const TopBar = memo(function TopBar({
             {skinMenuOpen && (
               <div
                 role="menu"
+                aria-label="界面皮肤"
                 className="surface-elevated animate-fade-in absolute right-0 mt-2 w-56 rounded-2xl border p-2 shadow-2xl"
               >
                 <p className="px-2 pb-1.5 pt-1 text-[11px] font-semibold text-zinc-500 dark:text-slate-400">
@@ -187,6 +208,8 @@ export const TopBar = memo(function TopBar({
                       <button
                         key={skinId}
                         type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
                         onClick={() => {
                           onSelectSkin(skinId);
                           setSkinMenuOpen(false);

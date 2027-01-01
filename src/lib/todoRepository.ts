@@ -132,18 +132,31 @@ function mapRowToTodo(row: DbTodoRow): TodoItem {
   };
 }
 
-function generateLocalId(): string {
+export function generateTodoId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  // 极端旧环境 RFC4122 v4 降级
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
   const now = new Date().toISOString();
   return [
     {
-      id: generateLocalId(),
+      id: generateTodoId(),
       userId: LOCAL_USER_ID,
       title: '点击日期格子快速添加待办',
       date: todayKey,
@@ -159,7 +172,7 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       updatedAt: now,
     },
     {
-      id: generateLocalId(),
+      id: generateTodoId(),
       userId: LOCAL_USER_ID,
       title: '点左侧小方框勾选完成',
       date: todayKey,
@@ -175,7 +188,7 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       updatedAt: now,
     },
     {
-      id: generateLocalId(),
+      id: generateTodoId(),
       userId: LOCAL_USER_ID,
       title: '体验 PC 与手机自适应月历',
       date: todayKey,
@@ -193,6 +206,16 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
   ];
 }
 
+function parseLocalTodosRaw(raw: string): TodoItem[] {
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter((item): item is Partial<TodoItem> & { id: string; title: string; date: string } =>
+      Boolean(item && typeof item === 'object' && item.id && item.title && item.date)
+    )
+    .map(normalizeTodoItem);
+}
+
 function readLocalTodosInternal(): TodoItem[] {
   try {
     const raw = localStorage.getItem(LOCAL_TODOS_STORAGE_KEY);
@@ -201,13 +224,19 @@ function readLocalTodosInternal(): TodoItem[] {
       localStorage.setItem(LOCAL_TODOS_STORAGE_KEY, JSON.stringify(seeded));
       return seeded;
     }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is Partial<TodoItem> & { id: string; title: string; date: string } =>
-        Boolean(item && typeof item === 'object' && item.id && item.title && item.date)
-      )
-      .map(normalizeTodoItem);
+    return parseLocalTodosRaw(raw);
+  } catch {
+    return [];
+  }
+}
+
+export function getLocalTodosReadOnly(): TodoItem[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_TODOS_STORAGE_KEY);
+    if (raw === null) return [];
+    return parseLocalTodosRaw(raw).sort((a, b) =>
+      a.date === b.date ? a.createdAt.localeCompare(b.createdAt) : a.date.localeCompare(b.date)
+    );
   } catch {
     return [];
   }
@@ -239,7 +268,7 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
   const repeatType = normalizeRepeatType(input.repeatType);
   const now = new Date().toISOString();
   const next: TodoItem = {
-    id: generateLocalId(),
+    id: input.id ?? generateTodoId(),
     userId: LOCAL_USER_ID,
     title,
     date: input.date,
@@ -306,6 +335,9 @@ export function deleteLocalTodo(id: string): void {
   writeLocalTodosInternal(next);
 }
 
+const FETCH_PAGE_SIZE = 1000;
+const FETCH_MAX_PAGES = 20;
+
 export async function fetchAllTodos(userId: string | null): Promise<TodoItem[]> {
   if (!userId) {
     return getLocalTodos();
@@ -315,18 +347,31 @@ export async function fetchAllTodos(userId: string | null): Promise<TodoItem[]> 
     throw new Error('Supabase 未配置');
   }
 
-  const { data, error } = await client
-    .from('todos')
-    .select('*')
-    .eq('user_id', userId)
-    .order('date', { ascending: true })
-    .order('created_at', { ascending: true })
-    .limit(2000);
+  const allRows: DbTodoRow[] = [];
+  for (let page = 0; page < FETCH_MAX_PAGES; page++) {
+    const from = page * FETCH_PAGE_SIZE;
+    const to = from + FETCH_PAGE_SIZE - 1;
+    const { data, error } = await client
+      .from('todos')
+      .select('*')
+      .eq('user_id', userId)
+      .order('date', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to);
 
-  if (error) {
-    throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const rows = (data ?? []) as DbTodoRow[];
+    allRows.push(...rows);
+    if (rows.length < FETCH_PAGE_SIZE) {
+      break;
+    }
   }
-  return (data as DbTodoRow[]).map(mapRowToTodo);
+
+  return allRows.map(mapRowToTodo);
 }
 
 export async function fetchTodosByRange(
@@ -382,6 +427,7 @@ export async function createTodo(
   const { data, error } = await client
     .from('todos')
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       user_id: userId,
       title,
       date: input.date,
@@ -452,7 +498,7 @@ export async function updateTodo(
     .single();
 
   if (error) {
-    throw new Error(error.message);
+    throw Object.assign(new Error(error.message), { code: error.code });
   }
   return mapRowToTodo(data as DbTodoRow);
 }
@@ -469,7 +515,7 @@ export async function deleteTodo(id: string, userId: string | null): Promise<voi
 
   const { error } = await client.from('todos').delete().eq('id', id).eq('user_id', userId);
   if (error) {
-    throw new Error(error.message);
+    throw Object.assign(new Error(error.message), { code: error.code });
   }
 }
 
@@ -478,7 +524,7 @@ export async function importLocalTodosToCloud(userId: string): Promise<number> {
   if (!client) {
     throw new Error('Supabase 未配置');
   }
-  const localItems = getLocalTodos();
+  const localItems = getLocalTodosReadOnly();
   if (localItems.length === 0) {
     return 0;
   }

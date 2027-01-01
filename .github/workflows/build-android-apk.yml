@@ -9,6 +9,11 @@ on:
 
 permissions:
   contents: write
+  actions: write
+
+concurrency:
+  group: build-android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -83,14 +88,40 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to Latest GitHub Release
+        if: steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./public/version.json').version")
           NOTES=$(node -p "require('./public/version.json').releaseNotes || '自动构建的 Android 安装包'")
+          VERSIONED_APK="daiban-todo-v${VERSION}.apk"
+          cp daiban-todo.apk "$VERSIONED_APK"
           if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$VERSIONED_APK" daiban-todo.apk --clobber
             gh release edit latest --title "待办清单 v${VERSION}" --notes "${NOTES}"
-            gh release upload latest daiban-todo.apk --clobber
           else
-            gh release create latest daiban-todo.apk --title "待办清单 v${VERSION}" --notes "${NOTES}"
+            gh release create latest "$VERSIONED_APK" daiban-todo.apk --title "待办清单 v${VERSION}" --notes "${NOTES}"
           fi
+
+      - name: Publish release-manifest & trigger Pages refresh
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./public/version.json').version")
+          MANIFEST_DIR=$(mktemp -d)
+          node -e "
+            const fs = require('fs');
+            const v = JSON.parse(fs.readFileSync('./public/version.json', 'utf8'));
+            v.downloadUrl = 'https://github.com/${{ github.repository }}/releases/download/latest/daiban-todo-v${VERSION}.apk';
+            v.releasePageUrl = 'https://github.com/${{ github.repository }}/releases/latest';
+            fs.writeFileSync('${MANIFEST_DIR}/version.json', JSON.stringify(v, null, 2) + '\n');
+          "
+          cd "$MANIFEST_DIR"
+          git init -b release-manifest
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git commit -m "chore(release): manifest v${VERSION}"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" release-manifest
+          gh workflow run deploy-pages.yml --repo "${{ github.repository }}" || true

@@ -1,29 +1,27 @@
 import { useEffect, useState } from 'react';
 
-const MOBILE_QUERY = '(max-width: 767px)';
+const MD_MIN_QUERY = '(min-width: 48rem)';
+const LG_MIN_QUERY = '(min-width: 64rem)';
 
-function readMatches(): boolean {
+function readQueryMatches(query: string): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }
-  return window.matchMedia(MOBILE_QUERY).matches;
+  return window.matchMedia(query).matches;
 }
 
-/**
- * 按视口断点精准按需挂载桌面端或移动端视图，避免同时渲染两套隐藏 DOM 树
- */
-export function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState<boolean>(readMatches);
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => readQueryMatches(query));
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;
     }
-    const mql = window.matchMedia(MOBILE_QUERY);
-    setIsMobile(mql.matches);
+    const mql = window.matchMedia(query);
+    setMatches(mql.matches);
 
     const handleChange = (event: MediaQueryListEvent) => {
-      setIsMobile(event.matches);
+      setMatches(event.matches);
     };
 
     if (typeof mql.addEventListener === 'function') {
@@ -33,7 +31,21 @@ export function useIsMobile(): boolean {
     // 兼容旧版 Android WebView
     mql.addListener(handleChange);
     return () => mql.removeListener(handleChange);
-  }, []);
+  }, [query]);
 
-  return isMobile;
+  return matches;
+}
+
+/**
+ * 与 Tailwind v4 `md:`（48rem）严格对齐：避免任意字体缩放或小数 DPR 下出现白屏死区
+ */
+export function useIsMobile(): boolean {
+  return !useMediaQuery(MD_MIN_QUERY);
+}
+
+/**
+ * 与 Tailwind v4 `lg:`（64rem）严格对齐：仅在桌面宽屏挂载侧边栏
+ */
+export function useIsDesktopLg(): boolean {
+  return useMediaQuery(LG_MIN_QUERY);
 }

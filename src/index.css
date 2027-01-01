@@ -107,49 +107,51 @@
   }
 }
 
-/* 氛围感双极光背景层 */
-.app-canvas {
-  background-color: var(--app-bg);
-  background-image:
-    radial-gradient(62% 52% at 8% -6%, var(--app-aura-1) 0%, transparent 64%),
-    radial-gradient(54% 46% at 94% 104%, var(--app-aura-2) 0%, transparent 64%);
-}
+@layer components {
+  /* 氛围感双极光背景层 */
+  .app-canvas {
+    background-color: var(--app-bg);
+    background-image:
+      radial-gradient(62% 52% at 8% -6%, var(--app-aura-1) 0%, transparent 64%),
+      radial-gradient(54% 46% at 94% 104%, var(--app-aura-2) 0%, transparent 64%);
+  }
 
-/* 移除常驻 backdrop-filter 模糊滤镜，Android WebView 与低配 GPU 稳定 60-120fps */
-.surface-panel {
-  background-color: var(--surface-panel);
-  border-color: var(--border-soft);
-}
+  /* 移除常驻 backdrop-filter 模糊滤镜，Android WebView 与低配 GPU 稳定 60-120fps */
+  .surface-panel {
+    background-color: var(--surface-panel);
+    border-color: var(--border-soft);
+  }
 
-.surface-card {
-  background-color: var(--surface-card);
-  border-color: var(--border-soft);
-}
+  .surface-card {
+    background-color: var(--surface-card);
+    border-color: var(--border-soft);
+  }
 
-.surface-elevated {
-  background-color: var(--surface-elevated);
-  border-color: var(--border-strong);
-}
+  .surface-elevated {
+    background-color: var(--surface-elevated);
+    border-color: var(--border-strong);
+  }
 
-.surface-muted {
-  background-color: var(--surface-muted);
-}
+  .surface-muted {
+    background-color: var(--surface-muted);
+  }
 
-.border-soft {
-  border-color: var(--border-soft);
-}
+  .border-soft {
+    border-color: var(--border-soft);
+  }
 
-/* 隔离每个日历格子的布局/样式重算，提升高频点击与悬停帧率 */
-.cal-cell {
-  contain: layout style;
-}
+  /* 隔离每个日历格子的布局/样式重算，提升高频点击与悬停帧率 */
+  .cal-cell {
+    contain: layout style;
+  }
 
-.safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
-}
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 /* 细腻弹窗与切换微动画 */
@@ -177,12 +179,10 @@
 
 .animate-modal-in {
   animation: modalIn 0.13s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity;
 }
 
 .animate-fade-in {
   animation: fadeIn 0.11s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity;
 }
 
 /* 细滚动条 */

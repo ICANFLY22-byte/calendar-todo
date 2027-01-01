@@ -20,21 +20,14 @@ export const QuickAddBar = memo(function QuickAddBar({
   onSubmit,
 }: QuickAddBarProps) {
   const [value, setValue] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = value.trim();
-    if (!trimmed || submitting) return;
-    setSubmitting(true);
+    if (!trimmed) return;
     setValue('');
-    void onSubmit(dateKey, trimmed)
-      .catch(() => {
-        setValue(trimmed);
-      })
-      .finally(() => {
-        setSubmitting(false);
-      });
+    // 0ms 乐观连发：不锁定输入框，失败时由上层自动回滚并 Toast 提示，避免覆盖新输入
+    void onSubmit(dateKey, trimmed).catch(() => {});
   };
 
   if (variant === 'sidebar') {
@@ -46,11 +39,12 @@ export const QuickAddBar = memo(function QuickAddBar({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={placeholder}
+            aria-label={ariaLabel}
             className="min-w-0 flex-1 bg-transparent py-0.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
           />
           <button
             type="submit"
-            disabled={!value.trim() || submitting}
+            disabled={!value.trim()}
             aria-label={ariaLabel}
             className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-emerald-500 text-white transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-35"
           >
@@ -70,11 +64,12 @@ export const QuickAddBar = memo(function QuickAddBar({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={placeholder}
+            aria-label={ariaLabel}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
           />
           <button
             type="submit"
-            disabled={!value.trim() || submitting}
+            disabled={!value.trim()}
             aria-label={ariaLabel}
             className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -93,11 +88,12 @@ export const QuickAddBar = memo(function QuickAddBar({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           className="surface-muted min-w-0 flex-1 rounded-xl border border-soft px-3 py-1.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500/70 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
         />
         <button
           type="submit"
-          disabled={!value.trim() || submitting}
+          disabled={!value.trim()}
           aria-label={ariaLabel}
           className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm disabled:opacity-40"
         >

@@ -22,12 +22,14 @@ function daysInMonth(year: number, monthIndex: number): number {
 
 function buildRangeDescriptors(startDate: string, endDate: string): RangeDayDescriptor[] {
   const start = parseDateKey(startDate);
-  const end = parseDateKey(endDate);
   const result: RangeDayDescriptor[] = [];
   const monthMaxCache = new Map<number, number>();
-  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  // 使用本地正午 12:00 步进并按日期字符串比较，避免零点夏令时跳变漏掉最后一天
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 12, 0, 0);
 
-  while (cursor <= end) {
+  while (true) {
+    const dateKey = formatDateKey(cursor);
+    if (dateKey > endDate) break;
     const y = cursor.getFullYear();
     const m = cursor.getMonth();
     const monthKey = y * 12 + m;
@@ -37,7 +39,7 @@ function buildRangeDescriptors(startDate: string, endDate: string): RangeDayDesc
       monthMaxCache.set(monthKey, maxDay);
     }
     result.push({
-      dateKey: formatDateKey(cursor),
+      dateKey,
       day: cursor.getDate(),
       dow: cursor.getDay(),
       monthMaxDay: maxDay,

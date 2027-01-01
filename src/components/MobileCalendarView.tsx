@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
@@ -20,6 +20,7 @@ import {
   formatDayHeading,
   formatMonthTitle,
   getWeekStripDays,
+  parseDateKey,
   WEEKDAY_HEADERS_SHORT,
   type CalendarDay,
 } from '../lib/dateUtils';
@@ -32,6 +33,10 @@ interface MobileCalendarViewProps {
   month: number;
   todayKey: string;
   selectedDate: string;
+  selectedItems: CalendarTodoInstance[];
+  weekInstancesByDate: Map<string, CalendarTodoInstance[]>;
+  activeTab: 'today' | 'month';
+  onTabChange: (tab: 'today' | 'month') => void;
   monthTotal: number;
   monthCompleted: number;
   priorityFilter: 'all' | TodoPriority;
@@ -84,6 +89,10 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   month,
   todayKey,
   selectedDate,
+  selectedItems,
+  weekInstancesByDate,
+  activeTab,
+  onTabChange,
   monthTotal,
   monthCompleted,
   priorityFilter,
@@ -98,14 +107,12 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   onEditTodo,
   onToggleTodo,
 }: MobileCalendarViewProps) {
-  const [activeTab, setActiveTab] = useState<'today' | 'month'>('today');
-
   const weekDays = useMemo(
     () => getWeekStripDays(selectedDate, todayKey),
     [selectedDate, todayKey]
   );
 
-  const selectedItems = instancesByDate.get(selectedDate) ?? [];
+  const selectedDateObj = useMemo(() => parseDateKey(selectedDate), [selectedDate]);
   const completedCount = selectedItems.filter((item) => item.completed).length;
   const dayPct =
     selectedItems.length > 0 ? Math.round((completedCount / selectedItems.length) * 100) : 0;
@@ -127,7 +134,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
             type="button"
             aria-pressed={active}
             onClick={() => onPriorityFilterChange(chip.value)}
-            className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-all ${
+            className={`inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition-all ${
               active
                 ? chip.activeClass
                 : 'text-zinc-500 active:bg-black/5 dark:text-slate-400 dark:active:bg-white/[0.06]'
@@ -142,19 +149,24 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* ==================== TAB 1：当日计划（宽敞专注视图） ==================== */}
       {activeTab === 'today' ? (
-        <div className="animate-fade-in flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          key="tab-today"
+          className="animate-fade-in flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           {/* 单行 7 天周历条 */}
           <div className="surface-card mx-3 mt-2.5 shrink-0 rounded-2xl border px-2 pb-2 pt-2 shadow-sm">
             <div className="mb-1.5 flex items-center justify-between px-1">
               <button
                 type="button"
-                onClick={() => setActiveTab('month')}
+                onClick={() => onTabChange('month')}
                 className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-bold text-zinc-900 dark:text-white"
               >
-                <span>{formatMonthTitle(year, month)}</span>
+                <span>
+                  {formatMonthTitle(selectedDateObj.getFullYear(), selectedDateObj.getMonth())}
+                </span>
                 <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
               </button>
 
@@ -163,14 +175,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                   type="button"
                   onClick={() => onSelectDate(addDays(selectedDate, -7))}
                   aria-label="上一周"
-                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onGoToday}
-                  className="inline-flex h-6 cursor-pointer items-center rounded-md px-2 text-[11px] font-semibold text-zinc-700 active:bg-black/5 dark:text-slate-200 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 cursor-pointer items-center rounded-md px-2.5 text-[11px] font-semibold text-zinc-700 active:bg-black/5 dark:text-slate-200 dark:active:bg-white/[0.08]"
                 >
                   今天
                 </button>
@@ -178,16 +190,16 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                   type="button"
                   onClick={() => onSelectDate(addDays(selectedDate, 7))}
                   aria-label="下一周"
-                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
             <div className="grid grid-cols-7 gap-0.5">
               {weekDays.map((day, idx) => {
-                const items = instancesByDate.get(day.dateKey) ?? [];
+                const items = weekInstancesByDate.get(day.dateKey) ?? [];
                 const isSelected = day.dateKey === selectedDate;
                 const dots = items.slice(0, 3);
 
@@ -288,10 +300,12 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                   <CalendarCheck className="h-6 w-6" />
                 </div>
                 <p className="text-[14px] font-semibold text-zinc-600 dark:text-slate-300">
-                  这一天还没有待办
+                  {priorityFilter === 'all' ? '这一天还没有待办' : '当前筛选下暂无待办'}
                 </p>
                 <p className="mt-1 text-[12px] text-zinc-400 dark:text-slate-500">
-                  在下方输入框快速记录，或点底部「+ 新建」添加详细计划
+                  {priorityFilter === 'all'
+                    ? '在下方输入框快速记录，或点底部「+ 新建」添加详细计划'
+                    : '下方快速添加将自动继承当前优先级筛选'}
                 </p>
               </div>
             ) : (
@@ -303,8 +317,16 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 return (
                   <div
                     key={instance.instanceKey}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onEditTodo(instance)}
-                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-3.5 py-3 shadow-xs transition-all active:scale-[0.99] ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onEditTodo(instance);
+                      }
+                    }}
+                    className={`flex cursor-pointer items-start gap-2 rounded-2xl border px-3.5 py-3 shadow-xs transition-all active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                       completed ? meta.pillCompletedClass : meta.pillClass
                     }`}
                   >
@@ -315,11 +337,15 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                         onToggleTodo(instance);
                       }}
                       aria-label={completed ? '标记为未完成' : '标记为已完成'}
-                      className={`mt-0.5 flex h-5.5 w-5.5 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border transition-colors ${
-                        completed ? meta.checkFillClass : `${meta.checkBorderClass} bg-transparent`
-                      }`}
+                      className="-m-2 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl p-2"
                     >
-                      {completed && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                      <span
+                        className={`flex h-5.5 w-5.5 items-center justify-center rounded-[7px] border transition-colors ${
+                          completed ? meta.checkFillClass : `${meta.checkBorderClass} bg-transparent`
+                        }`}
+                      >
+                        {completed && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                      </span>
                     </button>
 
                     <div className="min-w-0 flex-1">
@@ -379,7 +405,10 @@ export const MobileCalendarView = memo(function MobileCalendarView({
         </div>
       ) : (
         /* ==================== TAB 2：全屏月历视图（清爽一目了然） ==================== */
-        <div className="animate-fade-in flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          key="tab-month"
+          className="animate-fade-in flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <div className="shrink-0 space-y-2 px-3 pb-2 pt-2.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[19px] font-bold tracking-tight text-zinc-900 dark:text-white">
@@ -391,14 +420,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                   type="button"
                   onClick={onPrevMonth}
                   aria-label="上个月"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onGoToday}
-                  className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-semibold text-zinc-700 active:bg-black/5 dark:text-slate-200 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg px-2.5 text-[11px] font-semibold text-zinc-700 active:bg-black/5 dark:text-slate-200 dark:active:bg-white/[0.08]"
                 >
                   今天
                 </button>
@@ -406,7 +435,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                   type="button"
                   onClick={onNextMonth}
                   aria-label="下个月"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -458,7 +487,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                     type="button"
                     onClick={() => {
                       onSelectDate(day.dateKey);
-                      setActiveTab('today');
+                      onTabChange('today');
                     }}
                     className={`cal-cell relative flex min-h-0 cursor-pointer flex-col overflow-hidden p-1 text-left transition-colors active:bg-black/5 dark:active:bg-white/[0.06] ${
                       isLastColumn ? '' : 'border-r border-soft'
@@ -515,12 +544,12 @@ export const MobileCalendarView = memo(function MobileCalendarView({
       {/* ==================== 底部毛玻璃导航栏 ==================== */}
       <nav
         aria-label="移动端主导航"
-        className="surface-panel safe-bottom shrink-0 border-t px-4 py-1.5"
+        className="surface-panel shrink-0 border-t px-4 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))]"
       >
         <div className="grid grid-cols-3 items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab('today')}
+            onClick={() => onTabChange('today')}
             aria-current={activeTab === 'today' ? 'page' : undefined}
             className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               activeTab === 'today'
@@ -544,7 +573,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
           <button
             type="button"
-            onClick={() => setActiveTab('month')}
+            onClick={() => onTabChange('month')}
             aria-current={activeTab === 'month' ? 'page' : undefined}
             className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               activeTab === 'month'

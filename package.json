@@ -1,7 +1,7 @@
 {
   "name": "calendar-todo",
   "private": true,
-  "version": "1.8.1",
+  "version": "1.9.0",
   "type": "module",
   "description": "PC 与手机实时同步的月历待办清单（Web/PWA + Android Capacitor + Supabase）",
   "scripts": {
@@ -13,6 +13,7 @@
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
+    "@capacitor/app": "^7.1.2",
     "@capacitor/core": "^7.4.3",
     "@capacitor/status-bar": "^7.0.2",
     "@supabase/supabase-js": "^2.49.8",

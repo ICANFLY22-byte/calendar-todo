@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { SupabaseConfig } from '../types/todo';
 import { testSupabaseConnection } from '../lib/supabase';
-import { getLocalTodos } from '../lib/todoRepository';
+import { getLocalTodosReadOnly } from '../lib/todoRepository';
 import {
   CURRENT_APP_VERSION,
   CURRENT_APP_VERSION_CODE,
@@ -28,6 +28,8 @@ interface CloudSettingsModalProps {
   availableUpdate: RemoteVersionInfo | null;
   checkingUpdate: boolean;
   updateMessage: string | null;
+  pwaNeedRefresh?: boolean;
+  onApplyPwaUpdate?: () => void;
   onCheckUpdate: () => void;
   onOpenUpdate: () => void;
   onClose: () => void;
@@ -47,6 +49,8 @@ export function CloudSettingsModal({
   availableUpdate,
   checkingUpdate,
   updateMessage,
+  pwaNeedRefresh = false,
+  onApplyPwaUpdate,
   onCheckUpdate,
   onOpenUpdate,
   onClose,
@@ -60,6 +64,7 @@ export function CloudSettingsModal({
   const [anonKey, setAnonKey] = useState(config.anonKey);
   const [testing, setTesting] = useState(false);
   const [migrating, setMigrating] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [localCount, setLocalCount] = useState(0);
 
@@ -68,7 +73,8 @@ export function CloudSettingsModal({
     setUrl(config.url);
     setAnonKey(config.anonKey);
     setMessage(null);
-    setLocalCount(getLocalTodos().length);
+    setSigningOut(false);
+    setLocalCount(getLocalTodosReadOnly().length);
   }, [open, config]);
 
   useEffect(() => {
@@ -157,7 +163,7 @@ export function CloudSettingsModal({
           </button>
         </div>
 
-        <div className="safe-bottom space-y-4 p-4">
+        <div className="space-y-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           {/* 当前状态卡片 */}
           <div className="surface-muted rounded-xl border border-soft p-3.5">
             <div className="flex items-start gap-2.5">
@@ -311,14 +317,30 @@ export function CloudSettingsModal({
             <div className="border-t border-zinc-200/80 pt-3 dark:border-[#2a2a30]">
               <button
                 type="button"
+                disabled={signingOut}
                 onClick={async () => {
-                  await onSignOut();
-                  onClose();
+                  setSigningOut(true);
+                  setMessage(null);
+                  try {
+                    await onSignOut();
+                    onClose();
+                  } catch (err) {
+                    setMessage({
+                      type: 'err',
+                      text: err instanceof Error ? err.message : '退出登录失败，请稍后重试',
+                    });
+                  } finally {
+                    setSigningOut(false);
+                  }
                 }}
-                className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-200 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-[#303038] dark:text-[#d4d4d8] dark:hover:bg-[#27272e]"
+                className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-200 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-[#303038] dark:text-[#d4d4d8] dark:hover:bg-[#27272e]"
               >
-                <LogOut className="h-4 w-4" />
-                <span>退出当前账号</span>
+                {signingOut ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <LogOut className="h-4 w-4" />
+                )}
+                <span>{signingOut ? '正在退出...' : '退出当前账号'}</span>
               </button>
             </div>
           )}
@@ -355,7 +377,7 @@ export function CloudSettingsModal({
               </button>
             </div>
 
-            {availableUpdate ? (
+            {isNativeAndroid && availableUpdate ? (
               <button
                 type="button"
                 onClick={() => {
@@ -369,6 +391,21 @@ export function CloudSettingsModal({
                   发现新版本 v{availableUpdate.version} · 点击升级
                 </span>
                 <span className="text-[11px] opacity-80">前往下载</span>
+              </button>
+            ) : !isNativeAndroid && pwaNeedRefresh && onApplyPwaUpdate ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onApplyPwaUpdate();
+                }}
+                className="mt-2.5 flex w-full cursor-pointer items-center justify-between rounded-lg border border-emerald-500/35 bg-emerald-50 px-3 py-2 text-left text-[12px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100/80 dark:border-emerald-500/30 dark:bg-[#1d4431]/70 dark:text-[#c7f2da] dark:hover:bg-[#23533b]"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  网页版已就绪 · 点击刷新更新
+                </span>
+                <span className="text-[11px] opacity-80">立即刷新</span>
               </button>
             ) : (
               updateMessage && (

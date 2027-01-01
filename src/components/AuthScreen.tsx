@@ -54,7 +54,7 @@ export function AuthScreen({
 
   return (
     <div className="app-canvas safe-top safe-bottom relative flex h-full w-full items-center justify-center px-4">
-      <div className="absolute right-4 top-4 flex items-center gap-1.5">
+      <div className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top,0px))] flex items-center gap-1.5">
         <button
           type="button"
           onClick={onToggleTheme}

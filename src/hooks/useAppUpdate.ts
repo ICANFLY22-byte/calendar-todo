@@ -6,11 +6,14 @@ import {
   fetchRemoteVersion,
   getSkippedVersion,
   hasNewerVersion,
+  isVersionSkipped,
   setSkippedVersion,
   type RemoteVersionInfo,
 } from '../lib/updateChecker';
+import { checkPwaUpdate } from '../lib/pwaUpdate';
 
 const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const ERROR_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
 export function useAppUpdate() {
   const isNativeAndroid = Capacitor.isNativePlatform();
@@ -35,6 +38,24 @@ export function useAppUpdate() {
       }
 
       try {
+        if (!isNativeAndroid && manual) {
+          const pwaReady = await checkPwaUpdate();
+          const now = Date.now();
+          lastCheckRef.current = now;
+          setLastCheckedAt(now);
+          if (pwaReady) {
+            setCheckMessage('发现网页新版本，请点击底部「立即刷新」更新');
+            return;
+          }
+          const remote = await fetchRemoteVersion();
+          if (hasNewerVersion(remote)) {
+            setCheckMessage(`发现新版本 v${remote.version}，刷新页面即可获取最新网页版`);
+          } else {
+            setCheckMessage(`当前已是最新版本 v${CURRENT_APP_VERSION}`);
+          }
+          return;
+        }
+
         const remote = await fetchRemoteVersion();
         const now = Date.now();
         lastCheckRef.current = now;
@@ -44,9 +65,8 @@ export function useAppUpdate() {
           setAvailableUpdate(remote);
           setCheckMessage(`发现新版本 v${remote.version}`);
           const shouldAutoPrompt =
-            isNativeAndroid &&
-            (Boolean(remote.forceUpdate) || getSkippedVersion() !== remote.version);
-          if (manual || shouldAutoPrompt) {
+            isNativeAndroid && (Boolean(remote.forceUpdate) || !isVersionSkipped(remote));
+          if ((manual && isNativeAndroid) || shouldAutoPrompt) {
             setModalOpen(true);
           }
         } else {
@@ -59,6 +79,8 @@ export function useAppUpdate() {
           }
         }
       } catch (err) {
+        // 失败时设置 5 分钟退避窗口，避免每次切回前台都反复触发超时请求
+        lastCheckRef.current = Date.now() - AUTO_CHECK_INTERVAL_MS + ERROR_RETRY_COOLDOWN_MS;
         if (manual) {
           setCheckMessage(err instanceof Error ? err.message : '检查更新失败，请稍后重试');
         }
@@ -100,16 +122,16 @@ export function useAppUpdate() {
 
   const skipThisVersion = useCallback(() => {
     if (availableUpdate) {
-      setSkippedVersion(availableUpdate.version);
+      setSkippedVersion(availableUpdate.version, availableUpdate.versionCode);
     }
     setModalOpen(false);
   }, [availableUpdate]);
 
   const openUpdateModal = useCallback(() => {
-    if (availableUpdate) {
+    if (isNativeAndroid && availableUpdate) {
       setModalOpen(true);
     }
-  }, [availableUpdate]);
+  }, [isNativeAndroid, availableUpdate]);
 
   return {
     isNativeAndroid,

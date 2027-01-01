@@ -39,6 +39,15 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
 
+      - name: Sync version.json from release-manifest (if published)
+        run: |
+          if git fetch origin release-manifest --depth=1 2>/dev/null; then
+            git show FETCH_HEAD:version.json > dist/version.json
+            echo "Synced dist/version.json from release-manifest"
+          else
+            echo "release-manifest branch not found yet; keeping public/version.json"
+          fi
+
       - name: Add SPA fallback (404.html)
         run: cp dist/index.html dist/404.html
 

@@ -86,13 +86,22 @@ export function DayDetailModal({
               return (
                 <div
                   key={instance.instanceKey}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onEditTodo(instance)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-[13px] transition-colors ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onEditTodo(instance);
+                    }
+                  }}
+                  className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-[13px] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                     completed ? meta.pillCompletedClass : meta.pillClass
                   }`}
                 >
                   <button
                     type="button"
+                    aria-label={completed ? '标记为未完成' : '标记为已完成'}
                     onClick={(e) => {
                       e.stopPropagation();
                       onToggleTodo(instance);

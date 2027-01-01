@@ -156,4 +156,15 @@ describe('recurrence engine', () => {
     expect(result.length).toBeGreaterThan(500);
     expect(elapsed).toBeLessThan(100);
   });
+
+  it('includes the final endDate reliably across month and spring-forward transitions', () => {
+    const todo = makeTodo({
+      date: '2027-03-01',
+      repeatType: 'daily',
+    });
+    const expanded = expandTodosForRange([todo], '2027-03-01', '2027-03-31');
+    expect(expanded.length).toBe(31);
+    expect(expanded[0].occurrenceDate).toBe('2027-03-01');
+    expect(expanded[expanded.length - 1].occurrenceDate).toBe('2027-03-31');
+  });
 });

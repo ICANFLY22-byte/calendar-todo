@@ -32,8 +32,7 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
   const rowCount = Math.ceil(days.length / 7);
 
   const handleCellClick = (dateKey: string) => {
-    const hasSidebar = sidebarOpen && typeof window !== 'undefined' && window.innerWidth >= 1024;
-    if (hasSidebar) {
+    if (sidebarOpen) {
       onSelectDate(dateKey);
     } else {
       onCellDoubleClick(dateKey);
@@ -41,7 +40,7 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
   };
 
   return (
-    <div className="hidden min-h-0 flex-1 flex-col overflow-hidden p-3 pt-2 md:flex sm:p-4 sm:pt-2">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3 pt-2 sm:p-4 sm:pt-2">
       <div className="surface-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border shadow-[0_12px_40px_-18px_rgba(0,0,0,0.35)]">
         {/* 星期表头（周一至周日） */}
         <div className="grid shrink-0 grid-cols-7 border-b border-soft">
@@ -159,12 +158,21 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                     return (
                       <div
                         key={instance.instanceKey}
+                        role="button"
+                        tabIndex={0}
                         onClick={(e) => {
                           e.stopPropagation();
                           onEditTodo(instance);
                         }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onEditTodo(instance);
+                          }
+                        }}
                         title={tooltip}
-                        className={`group/item flex h-[23px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] border px-1.5 text-[12px] leading-none transition-all hover:translate-x-[1px] ${
+                        className={`group/item flex h-[23px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] border px-1.5 text-[12px] leading-none transition-all hover:translate-x-[1px] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                           completed ? meta.pillCompletedClass : meta.pillClass
                         }`}
                       >

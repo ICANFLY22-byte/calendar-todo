@@ -39,34 +39,58 @@ export function isSupabaseConfigured(config: SupabaseConfig = getSupabaseConfig(
   return Boolean(config.url && config.anonKey);
 }
 
+function isLocalHostname(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+export function teardownSupabaseClient(): void {
+  if (!cachedClient) {
+    cachedSignature = '';
+    return;
+  }
+  try {
+    void cachedClient.removeAllChannels();
+  } catch {
+    // 忽略通道释放异常
+  }
+  try {
+    cachedClient.auth.stopAutoRefresh?.();
+  } catch {
+    // 忽略刷新定时器停止异常
+  }
+  cachedClient = null;
+  cachedSignature = '';
+}
+
 export function saveRuntimeSupabaseConfig(url: string, anonKey: string): SupabaseConfig {
   const cleanUrl = normalizeUrl(url);
   const cleanKey = anonKey.trim();
   if (!cleanUrl || !cleanKey) {
     throw new Error('请同时填写 Supabase URL 和 Anon Key');
   }
+  let parsedUrl: URL;
   try {
-    const parsedUrl = new URL(cleanUrl);
-    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-      throw new Error('invalid protocol');
-    }
+    parsedUrl = new URL(cleanUrl);
   } catch {
     throw new Error('Supabase URL 格式不正确，应类似 https://xxxx.supabase.co');
+  }
+  const isHttps = parsedUrl.protocol === 'https:';
+  const isLocalHttp = parsedUrl.protocol === 'http:' && isLocalHostname(parsedUrl.hostname);
+  if (!isHttps && !isLocalHttp) {
+    throw new Error('为保护账号安全，Supabase URL 必须使用 https://（仅本机 localhost 允许 http://）');
   }
 
   localStorage.setItem(
     SUPABASE_CONFIG_STORAGE_KEY,
     JSON.stringify({ url: cleanUrl, anonKey: cleanKey })
   );
-  cachedClient = null;
-  cachedSignature = '';
+  teardownSupabaseClient();
   return { url: cleanUrl, anonKey: cleanKey, source: 'storage' };
 }
 
 export function clearRuntimeSupabaseConfig(): void {
   localStorage.removeItem(SUPABASE_CONFIG_STORAGE_KEY);
-  cachedClient = null;
-  cachedSignature = '';
+  teardownSupabaseClient();
 }
 
 export function getSupabaseClient(): SupabaseClient | null {

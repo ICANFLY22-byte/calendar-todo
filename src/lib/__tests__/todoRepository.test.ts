@@ -5,8 +5,10 @@ import {
   createLocalTodo,
   deleteLocalTodo,
   fetchAllTodos,
+  generateTodoId,
   getLocalTodos,
   getLocalTodosByRange,
+  getLocalTodosReadOnly,
   LOCAL_TODOS_STORAGE_KEY,
   readCachedCloudTodos,
   updateLocalTodo,
@@ -100,5 +102,20 @@ describe('todoRepository (local mode)', () => {
 
     clearCachedCloudTodos('user-1');
     expect(readCachedCloudTodos('user-1')).toBeNull();
+  });
+
+  it('getLocalTodosReadOnly does not seed demo todos into localStorage', () => {
+    expect(localStorage.getItem(LOCAL_TODOS_STORAGE_KEY)).toBeNull();
+    expect(getLocalTodosReadOnly()).toEqual([]);
+    expect(localStorage.getItem(LOCAL_TODOS_STORAGE_KEY)).toBeNull();
+  });
+
+  it('generateTodoId emits RFC4122 v4 UUIDs and createLocalTodo honors custom id', () => {
+    clearLocalTodos();
+    const id = generateTodoId();
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    const created = createLocalTodo({ id, title: '指定ID任务', date: '2027-01-01' });
+    expect(created.id).toBe(id);
+    expect(getLocalTodosReadOnly().some((t) => t.id === id)).toBe(true);
   });
 });

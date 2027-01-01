@@ -62,7 +62,7 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   const selectedCompleted = selectedItems.filter((i) => i.completed).length;
 
   return (
-    <aside className="hidden w-[292px] shrink-0 flex-col gap-3 overflow-hidden p-3 pr-0 lg:flex">
+    <aside className="flex w-[292px] shrink-0 flex-col gap-3 overflow-hidden p-3 pr-0">
       {/* 本月概览卡片 */}
       <section className="surface-card rounded-2xl border p-4 shadow-sm">
         <div className="flex items-center gap-3.5">
@@ -217,10 +217,12 @@ export const DesktopSidebar = memo(function DesktopSidebar({
                 <CalendarCheck className="h-5 w-5" />
               </div>
               <p className="text-[13px] font-medium text-zinc-500 dark:text-slate-400">
-                这一天暂无安排
+                {priorityFilter === 'all' ? '这一天暂无安排' : '当前筛选下暂无待办'}
               </p>
               <p className="mt-1 text-[11px] text-zinc-400 dark:text-slate-500">
-                双击右侧任意日期或上方输入即可添加
+                {priorityFilter === 'all'
+                  ? '双击右侧任意日期或上方输入即可添加'
+                  : '上方快速添加将自动继承当前优先级筛选'}
               </p>
             </div>
           ) : (
@@ -232,8 +234,16 @@ export const DesktopSidebar = memo(function DesktopSidebar({
               return (
                 <div
                   key={instance.instanceKey}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onEditTodo(instance)}
-                  className={`group flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 shadow-2xs transition-all hover:-translate-y-[1px] hover:shadow-sm ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onEditTodo(instance);
+                    }
+                  }}
+                  className={`group flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 shadow-2xs transition-all hover:-translate-y-[1px] hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                     completed ? meta.pillCompletedClass : meta.pillClass
                   }`}
                 >

@@ -15,6 +15,7 @@ import {
   createTodo,
   deleteTodo,
   fetchAllTodos,
+  generateTodoId,
   importLocalTodosToCloud,
   readCachedCloudTodos,
   subscribeTodos,
@@ -31,6 +32,8 @@ interface UseTodosOptions {
   onSuccess?: (message: string) => void;
 }
 
+export type TodoPatchInput = UpdateTodoInput | ((current: TodoItem) => UpdateTodoInput);
+
 const FOCUS_REFRESH_THROTTLE_MS = 10000;
 const REALTIME_CONNECT_DELAY_MS = 150;
 
@@ -40,8 +43,10 @@ function sortTodos(items: TodoItem[]): TodoItem[] {
   );
 }
 
-function isTempId(id: string): boolean {
-  return id.startsWith('temp-');
+function getErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 export function useTodos({
@@ -64,21 +69,100 @@ export function useTodos({
   const callbacksRef = useRef({ onError, onSuccess });
   const requestIdRef = useRef(0);
   const lastFocusRefreshRef = useRef(0);
-  const hydratedFromCacheRef = useRef(false);
 
-  // 竞态安全映射：允许用户在刚新增的 temp 待办上立刻勾选/编辑/删除（0ms）
-  const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
-  const tempToRealIdRef = useRef<Map<string, string>>(new Map());
-  const deletedTempIdsRef = useRef<Set<string>>(new Set());
+  // 严格按账号/模式隔离缓存与在途操作，杜绝跨账号缓存污染和晚到响应串写
+  const hydratedUserIdRef = useRef<string | null>(enabled && userId ? userId : null);
+  const scopeVersionRef = useRef(0);
+  const prevScopeRef = useRef<{ userId: string | null; enabled: boolean }>({ userId, enabled });
+
+  // 按待办 ID 串行化写入队列与在途引用计数，彻底消除并发乱序覆盖与误复活
+  const queuesByIdRef = useRef<Map<string, Promise<void>>>(new Map());
+  const inFlightCountByIdRef = useRef<Map<string, number>>(new Map());
+  const totalInFlightRef = useRef(0);
+  const pendingCreateIdsRef = useRef<Set<string>>(new Set());
+  const failedCreateIdsRef = useRef<Set<string>>(new Set());
+  const pendingDeleteIdsRef = useRef<Set<string>>(new Set());
+  const realtimeErrorRef = useRef(false);
 
   todosRef.current = todos;
   callbacksRef.current = { onError, onSuccess };
 
-  // 将 SWR 缓存持久化移出 React 状态更新器，异步写入不阻塞点击当帧渲染
+  const setTodosImmediate = useCallback((updater: TodoItem[] | ((prev: TodoItem[]) => TodoItem[])) => {
+    const next = typeof updater === 'function' ? updater(todosRef.current) : updater;
+    todosRef.current = next;
+    setTodos(next);
+  }, []);
+
+  const resetInFlightTracking = useCallback(() => {
+    queuesByIdRef.current.clear();
+    inFlightCountByIdRef.current.clear();
+    pendingCreateIdsRef.current.clear();
+    failedCreateIdsRef.current.clear();
+    pendingDeleteIdsRef.current.clear();
+    totalInFlightRef.current = 0;
+    realtimeErrorRef.current = false;
+  }, []);
+
+  const enqueueById = useCallback(
+    <T,>(id: string, task: () => Promise<T>): Promise<T> => {
+      const prevCount = inFlightCountByIdRef.current.get(id) ?? 0;
+      inFlightCountByIdRef.current.set(id, prevCount + 1);
+      totalInFlightRef.current += 1;
+
+      const prevQueue = queuesByIdRef.current.get(id) ?? Promise.resolve();
+      const run = prevQueue.catch(() => {}).then(task);
+      const tail = run.then(
+        () => undefined,
+        () => undefined
+      );
+      queuesByIdRef.current.set(id, tail);
+
+      void tail.finally(() => {
+        const nextCount = (inFlightCountByIdRef.current.get(id) ?? 1) - 1;
+        if (nextCount <= 0) {
+          inFlightCountByIdRef.current.delete(id);
+        } else {
+          inFlightCountByIdRef.current.set(id, nextCount);
+        }
+        totalInFlightRef.current = Math.max(0, totalInFlightRef.current - 1);
+        if (queuesByIdRef.current.get(id) === tail) {
+          queuesByIdRef.current.delete(id);
+        }
+      });
+
+      return run;
+    },
+    []
+  );
+
+  const mergeWithInFlight = useCallback((serverItems: TodoItem[], currentLocal: TodoItem[]) => {
+    const map = new Map<string, TodoItem>();
+    for (const item of serverItems) {
+      if (!pendingDeleteIdsRef.current.has(item.id)) {
+        map.set(item.id, item);
+      }
+    }
+    for (const localItem of currentLocal) {
+      if (pendingDeleteIdsRef.current.has(localItem.id)) continue;
+      const inFlight = inFlightCountByIdRef.current.get(localItem.id) ?? 0;
+      if (inFlight > 0) {
+        map.set(localItem.id, localItem);
+      } else if (pendingCreateIdsRef.current.has(localItem.id) && !map.has(localItem.id)) {
+        map.set(localItem.id, localItem);
+      }
+    }
+    return sortTodos(Array.from(map.values()));
+  }, []);
+
+  // 将 SWR 缓存持久化移出 React 状态更新器，严格校验归属账号且过滤未落库记录
   useEffect(() => {
-    if (!enabled || !userId || !hydratedFromCacheRef.current) return;
+    if (!enabled || !userId || hydratedUserIdRef.current !== userId) return;
     const timer = window.setTimeout(() => {
-      writeCachedCloudTodos(userId, todos);
+      if (hydratedUserIdRef.current !== userId) return;
+      const persistable = todos.filter(
+        (item) => !pendingCreateIdsRef.current.has(item.id) && !item.id.startsWith('temp-')
+      );
+      writeCachedCloudTodos(userId, persistable);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [todos, userId, enabled]);
@@ -86,21 +170,33 @@ export function useTodos({
   const loadAll = useCallback(
     async (silent = false) => {
       const reqId = ++requestIdRef.current;
+      const scopeChanged =
+        prevScopeRef.current.userId !== userId || prevScopeRef.current.enabled !== enabled;
+
+      if (scopeChanged) {
+        scopeVersionRef.current += 1;
+        resetInFlightTracking();
+        prevScopeRef.current = { userId, enabled };
+      }
+      const capturedScope = scopeVersionRef.current;
 
       if (!enabled) {
-        hydratedFromCacheRef.current = false;
-        setTodos([]);
+        hydratedUserIdRef.current = null;
+        setTodosImmediate([]);
         setLoading(false);
         return;
       }
 
-      // SWR：云端模式下先用本地缓存瞬间上屏（0ms），后台静默拉取最新全量数据
-      if (userId && !silent) {
+      // SWR：切换账号或首次进入云端模式时，先同步重置为目标账号缓存（无缓存则清空，杜绝串数据）
+      if (userId && (!silent || scopeChanged)) {
         const cached = readCachedCloudTodos(userId);
-        if (cached && cached.length > 0) {
-          setTodos(sortTodos(cached));
+        hydratedUserIdRef.current = userId;
+        setTodosImmediate(cached ? sortTodos(cached) : []);
+      } else if (!userId && (!silent || scopeChanged)) {
+        hydratedUserIdRef.current = null;
+        if (scopeChanged) {
+          setTodosImmediate([]);
         }
-        hydratedFromCacheRef.current = true;
       }
 
       if (!silent) {
@@ -114,13 +210,12 @@ export function useTodos({
 
       try {
         const items = await fetchAllTodos(userId);
-        if (reqId !== requestIdRef.current) return;
-        const sorted = sortTodos(items);
-        hydratedFromCacheRef.current = Boolean(userId);
-        setTodos(sorted);
-        setSyncStatus(userId ? 'synced' : 'local');
+        if (reqId !== requestIdRef.current || capturedScope !== scopeVersionRef.current) return;
+        hydratedUserIdRef.current = userId ?? null;
+        setTodosImmediate((prev) => mergeWithInFlight(items, prev));
+        setSyncStatus(userId ? (totalInFlightRef.current > 0 ? 'syncing' : 'synced') : 'local');
       } catch (err) {
-        if (reqId !== requestIdRef.current) return;
+        if (reqId !== requestIdRef.current || capturedScope !== scopeVersionRef.current) return;
         const msg = err instanceof Error ? err.message : '加载待办失败';
         setSyncStatus(
           userId
@@ -136,7 +231,7 @@ export function useTodos({
         }
       }
     },
-    [userId, enabled]
+    [userId, enabled, resetInFlightTracking, setTodosImmediate, mergeWithInFlight]
   );
 
   const loadAllRef = useRef(loadAll);
@@ -147,40 +242,54 @@ export function useTodos({
     void loadAll(false);
   }, [loadAll]);
 
-  // 云端模式：延后 150ms 建立单条持久 WebSocket，避开首帧渲染与首屏请求竞争
+  // 云端模式：延后 150ms 建立单条持久 WebSocket，断线重连后自动补拉遗漏变更
   useEffect(() => {
     if (!enabled || !userId) return;
+    const capturedScope = scopeVersionRef.current;
 
     let unsubscribe: (() => void) | null = null;
     const connectTimer = window.setTimeout(() => {
       unsubscribe = subscribeTodos(
         userId,
         (event) => {
-          if (event.eventType === 'INSERT' && event.newItem) {
+          if (capturedScope !== scopeVersionRef.current) return;
+          if ((event.eventType === 'INSERT' || event.eventType === 'UPDATE') && event.newItem) {
             const item = event.newItem;
-            setTodos((prev) =>
-              prev.some((t) => t.id === item.id)
-                ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
-                : sortTodos([...prev, item])
-            );
-          } else if (event.eventType === 'UPDATE' && event.newItem) {
-            const item = event.newItem;
-            setTodos((prev) =>
+            // 忽略正在本地写入或删除中的条目，避免回声闪烁或覆盖乐观状态
+            if (
+              pendingDeleteIdsRef.current.has(item.id) ||
+              (inFlightCountByIdRef.current.get(item.id) ?? 0) > 0
+            ) {
+              return;
+            }
+            setTodosImmediate((prev) =>
               prev.some((t) => t.id === item.id)
                 ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
                 : sortTodos([...prev, item])
             );
           } else if (event.eventType === 'DELETE' && event.oldId) {
-            setTodos((prev) => prev.filter((t) => t.id !== event.oldId));
+            const oldId = event.oldId;
+            if ((inFlightCountByIdRef.current.get(oldId) ?? 0) > 0) {
+              return;
+            }
+            setTodosImmediate((prev) => prev.filter((t) => t.id !== oldId));
           }
         },
         (status) => {
+          if (capturedScope !== scopeVersionRef.current) return;
           if (status === 'subscribed') {
-            setSyncStatus('synced');
-          } else if (status === 'error') {
-            setSyncStatus(
-              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
-            );
+            setSyncStatus(totalInFlightRef.current > 0 ? 'syncing' : 'synced');
+            if (realtimeErrorRef.current) {
+              realtimeErrorRef.current = false;
+              void loadAllRef.current(true);
+            }
+          } else if (status === 'error' || status === 'closed') {
+            realtimeErrorRef.current = true;
+            if (status === 'error') {
+              setSyncStatus(
+                typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
+              );
+            }
           }
         }
       );
@@ -214,7 +323,7 @@ export function useTodos({
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [enabled, userId]);
+  }, [enabled, userId, setTodosImmediate]);
 
   // 纯内存按当前月历视口展开（< 0.5ms，翻月/翻周 0ms 瞬切）
   const instances = useMemo(
@@ -235,26 +344,14 @@ export function useTodos({
     return map;
   }, [instances]);
 
-  const resolveRealId = useCallback(async (id: string): Promise<string | null> => {
-    if (!isTempId(id)) return id;
-    const mapped = tempToRealIdRef.current.get(id);
-    if (mapped) return mapped;
-    const pending = pendingCreatesRef.current.get(id);
-    if (!pending) return null;
-    try {
-      return await pending;
-    } catch {
-      return null;
-    }
-  }, []);
-
   const addTodo = useCallback(
     async (input: CreateTodoInput) => {
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const id = input.id ?? generateTodoId();
+      const capturedScope = scopeVersionRef.current;
       const now = new Date().toISOString();
       const repeatType = input.repeatType ?? 'none';
       const optimistic: TodoItem = {
-        id: tempId,
+        id,
         userId: userId ?? 'local-user',
         title: input.title.trim(),
         date: input.date,
@@ -270,117 +367,135 @@ export function useTodos({
         updatedAt: now,
       };
 
-      // 0ms 立即更新 UI
-      setTodos((prev) => sortTodos([...prev, optimistic]));
+      // 使用真实 UUID 0ms 乐观上屏，彻底消除 temp-* ID 生命周期缺陷
+      pendingCreateIdsRef.current.add(id);
+      setTodosImmediate((prev) => sortTodos([...prev.filter((t) => t.id !== id), optimistic]));
       if (userId) setSyncStatus('syncing');
 
-      const createPromise = createTodo(input, userId);
-      pendingCreatesRef.current.set(
-        tempId,
-        createPromise.then((created) => created.id)
-      );
+      return enqueueById(id, async () => {
+        try {
+          const created = await createTodo({ ...input, id }, userId);
+          pendingCreateIdsRef.current.delete(id);
+          if (capturedScope !== scopeVersionRef.current) return created;
 
-      try {
-        const created = await createPromise;
-        tempToRealIdRef.current.set(tempId, created.id);
-        pendingCreatesRef.current.delete(tempId);
-
-        if (deletedTempIdsRef.current.has(tempId)) {
-          deletedTempIdsRef.current.delete(tempId);
+          if (!pendingDeleteIdsRef.current.has(id)) {
+            const isLastInFlight = (inFlightCountByIdRef.current.get(id) ?? 0) <= 1;
+            setTodosImmediate((prev) => {
+              const existing = prev.find((t) => t.id === id);
+              // 若创建期间用户已做了乐观编辑，保留本地最新字段避免闪回
+              const nextItem: TodoItem =
+                !isLastInFlight && existing ? { ...created, ...existing, id: created.id } : created;
+              return sortTodos([...prev.filter((t) => t.id !== id), nextItem]);
+            });
+          }
+          setSyncStatus(userId ? (totalInFlightRef.current <= 1 ? 'synced' : 'syncing') : 'local');
           return created;
-        }
+        } catch (err) {
+          pendingCreateIdsRef.current.delete(id);
+          failedCreateIdsRef.current.add(id);
+          if (capturedScope !== scopeVersionRef.current) throw err;
 
-        setTodos((prev) => {
-          const tempItem = prev.find((t) => t.id === tempId);
-          const merged: TodoItem = tempItem
-            ? {
-                ...created,
-                title: tempItem.title,
-                date: tempItem.date,
-                color: tempItem.color,
-                priority: tempItem.priority,
-                note: tempItem.note,
-                completed: tempItem.completed,
-                repeatType: tempItem.repeatType,
-                repeatEndDate: tempItem.repeatEndDate,
-                completedDates: tempItem.completedDates,
-                excludedDates: tempItem.excludedDates,
-              }
-            : created;
-          return sortTodos([
-            ...prev.filter((t) => t.id !== tempId && t.id !== created.id),
-            merged,
-          ]);
-        });
-        setSyncStatus(userId ? 'synced' : 'local');
-        return created;
-      } catch (err) {
-        pendingCreatesRef.current.delete(tempId);
-        deletedTempIdsRef.current.delete(tempId);
-        setTodos((prev) => prev.filter((t) => t.id !== tempId));
-        setSyncStatus(userId ? 'error' : 'local');
-        const msg = err instanceof Error ? err.message : '添加待办失败';
-        callbacksRef.current.onError?.(msg);
-        throw err;
-      }
+          setTodosImmediate((prev) => prev.filter((t) => t.id !== id));
+          setSyncStatus(userId ? 'error' : 'local');
+          const msg = err instanceof Error ? err.message : '添加待办失败';
+          callbacksRef.current.onError?.(msg);
+          throw err;
+        }
+      });
     },
-    [userId]
+    [userId, setTodosImmediate, enqueueById]
   );
 
   const editTodo = useCallback(
-    async (id: string, patch: UpdateTodoInput) => {
+    async (id: string, patchOrBuilder: TodoPatchInput) => {
+      const capturedScope = scopeVersionRef.current;
       const previousItem = todosRef.current.find((t) => t.id === id);
+      let resolvedPatch: UpdateTodoInput;
+
+      if (typeof patchOrBuilder === 'function') {
+        if (!previousItem) return undefined;
+        resolvedPatch = patchOrBuilder(previousItem);
+      } else {
+        resolvedPatch = patchOrBuilder;
+      }
+
       if (previousItem) {
-        const nextRepeatType = patch.repeatType ?? previousItem.repeatType;
+        const nextRepeatType = resolvedPatch.repeatType ?? previousItem.repeatType;
         const nextItem: TodoItem = {
           ...previousItem,
-          ...patch,
-          title: patch.title !== undefined ? patch.title.trim() : previousItem.title,
-          note: patch.note !== undefined ? patch.note.trim() : previousItem.note,
+          ...resolvedPatch,
+          title:
+            resolvedPatch.title !== undefined ? resolvedPatch.title.trim() : previousItem.title,
+          note: resolvedPatch.note !== undefined ? resolvedPatch.note.trim() : previousItem.note,
           repeatType: nextRepeatType,
           repeatEndDate:
             nextRepeatType === 'none'
               ? null
-              : patch.repeatEndDate !== undefined
-                ? patch.repeatEndDate || null
+              : resolvedPatch.repeatEndDate !== undefined
+                ? resolvedPatch.repeatEndDate || null
                 : previousItem.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
-        setTodos((prev) => sortTodos(prev.map((t) => (t.id === id ? nextItem : t))));
+        setTodosImmediate((prev) => sortTodos(prev.map((t) => (t.id === id ? nextItem : t))));
       }
       if (userId) setSyncStatus('syncing');
 
-      try {
-        const realId = await resolveRealId(id);
-        if (!realId) return undefined;
-        const updated = await updateTodo(realId, patch, userId);
-        setTodos((prev) =>
-          sortTodos(
-            prev.some((t) => t.id === updated.id)
-              ? prev.map((t) => (t.id === updated.id ? updated : t))
-              : [...prev.filter((t) => t.id !== id), updated]
-          )
-        );
-        setSyncStatus(userId ? 'synced' : 'local');
-        return updated;
-      } catch (err) {
-        if (previousItem) {
-          setTodos((prev) => sortTodos([...prev.filter((t) => t.id !== id), previousItem]));
+      return enqueueById(id, async () => {
+        if (
+          capturedScope !== scopeVersionRef.current ||
+          pendingDeleteIdsRef.current.has(id) ||
+          failedCreateIdsRef.current.has(id)
+        ) {
+          return undefined;
         }
-        setSyncStatus(userId ? 'error' : 'local');
-        const msg = err instanceof Error ? err.message : '更新待办失败';
-        callbacksRef.current.onError?.(msg);
-        throw err;
-      }
+        try {
+          const updated = await updateTodo(id, resolvedPatch, userId);
+          if (capturedScope !== scopeVersionRef.current) return updated;
+
+          if (
+            !pendingDeleteIdsRef.current.has(id) &&
+            (inFlightCountByIdRef.current.get(id) ?? 0) <= 1
+          ) {
+            setTodosImmediate((prev) =>
+              sortTodos(
+                prev.some((t) => t.id === updated.id)
+                  ? prev.map((t) => (t.id === updated.id ? updated : t))
+                  : [...prev.filter((t) => t.id !== id), updated]
+              )
+            );
+          }
+          setSyncStatus(userId ? (totalInFlightRef.current <= 1 ? 'synced' : 'syncing') : 'local');
+          return updated;
+        } catch (err) {
+          if (capturedScope !== scopeVersionRef.current) throw err;
+
+          const errCode = getErrorCode(err);
+          if (errCode === 'PGRST116') {
+            // 服务端已被其他设备删除：直接移除本地幽灵条目，绝不复活
+            setTodosImmediate((prev) => prev.filter((t) => t.id !== id));
+          } else if (
+            previousItem &&
+            (inFlightCountByIdRef.current.get(id) ?? 0) <= 1 &&
+            !pendingDeleteIdsRef.current.has(id)
+          ) {
+            setTodosImmediate((prev) =>
+              sortTodos([...prev.filter((t) => t.id !== id), previousItem])
+            );
+          }
+          setSyncStatus(userId ? 'error' : 'local');
+          const msg = err instanceof Error ? err.message : '更新待办失败';
+          callbacksRef.current.onError?.(msg);
+          throw err;
+        }
+      });
     },
-    [userId, resolveRealId]
+    [userId, setTodosImmediate, enqueueById]
   );
 
   const toggleTodo = useCallback(
     async (instance: CalendarTodoInstance) => {
-      await editTodo(
-        instance.todo.id,
-        toggleOccurrenceCompleted(instance.todo, instance.occurrenceDate)
+      await editTodo(instance.todo.id, (current) =>
+        toggleOccurrenceCompleted(current, instance.occurrenceDate)
       );
     },
     [editTodo]
@@ -388,44 +503,54 @@ export function useTodos({
 
   const excludeTodoOccurrence = useCallback(
     async (todo: TodoItem, occurrenceDate: string) => {
-      await editTodo(todo.id, excludeOccurrenceDate(todo, occurrenceDate));
+      await editTodo(todo.id, (current) => excludeOccurrenceDate(current, occurrenceDate));
     },
     [editTodo]
   );
 
   const removeTodo = useCallback(
     async (id: string) => {
+      const capturedScope = scopeVersionRef.current;
       const removedItem = todosRef.current.find((t) => t.id === id);
-      if (isTempId(id)) {
-        deletedTempIdsRef.current.add(id);
-      }
+      pendingDeleteIdsRef.current.add(id);
 
-      setTodos((prev) => prev.filter((t) => t.id !== id));
+      setTodosImmediate((prev) => prev.filter((t) => t.id !== id));
       if (userId) setSyncStatus('syncing');
 
-      try {
-        const realId = await resolveRealId(id);
-        if (!realId) {
-          setSyncStatus(userId ? 'synced' : 'local');
+      return enqueueById(id, async () => {
+        if (capturedScope !== scopeVersionRef.current) {
+          pendingDeleteIdsRef.current.delete(id);
           return;
         }
-        await deleteTodo(realId, userId);
-        setSyncStatus(userId ? 'synced' : 'local');
-      } catch (err) {
-        if (removedItem) {
-          setTodos((prev) =>
-            prev.some((t) => t.id === removedItem.id)
-              ? prev
-              : sortTodos([...prev, removedItem])
-          );
+        if (failedCreateIdsRef.current.has(id)) {
+          failedCreateIdsRef.current.delete(id);
+          pendingDeleteIdsRef.current.delete(id);
+          setSyncStatus(userId ? (totalInFlightRef.current <= 1 ? 'synced' : 'syncing') : 'local');
+          return;
         }
-        setSyncStatus(userId ? 'error' : 'local');
-        const msg = err instanceof Error ? err.message : '删除待办失败';
-        callbacksRef.current.onError?.(msg);
-        throw err;
-      }
+        try {
+          await deleteTodo(id, userId);
+          pendingDeleteIdsRef.current.delete(id);
+          if (capturedScope !== scopeVersionRef.current) return;
+          setSyncStatus(userId ? (totalInFlightRef.current <= 1 ? 'synced' : 'syncing') : 'local');
+        } catch (err) {
+          pendingDeleteIdsRef.current.delete(id);
+          if (capturedScope !== scopeVersionRef.current) throw err;
+          if (removedItem) {
+            setTodosImmediate((prev) =>
+              prev.some((t) => t.id === removedItem.id)
+                ? prev
+                : sortTodos([...prev, removedItem])
+            );
+          }
+          setSyncStatus(userId ? 'error' : 'local');
+          const msg = err instanceof Error ? err.message : '删除待办失败';
+          callbacksRef.current.onError?.(msg);
+          throw err;
+        }
+      });
     },
-    [userId, resolveRealId]
+    [userId, setTodosImmediate, enqueueById]
   );
 
   const migrateLocalToCloud = useCallback(async () => {

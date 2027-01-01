@@ -46,6 +46,26 @@ function writeCachedUser(user: User | null): void {
   }
 }
 
+function isRetryableNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (!err || typeof err !== 'object') return false;
+  const obj = err as { name?: unknown; status?: unknown; message?: unknown };
+  if (obj.name === 'AuthRetryableFetchError') return true;
+  if (obj.status === 0) return true;
+  if (typeof obj.message === 'string') {
+    const lower = obj.message.toLowerCase();
+    if (
+      lower.includes('failed to fetch') ||
+      lower.includes('network') ||
+      lower.includes('timeout') ||
+      lower.includes('load failed')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) return '邮箱或密码不正确';
@@ -113,7 +133,7 @@ export function useAuth() {
 
     client.auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!mounted) return;
         const nextSession = data.session ?? null;
         setSession(nextSession);
@@ -121,6 +141,9 @@ export function useAuth() {
           const identity = { id: nextSession.user.id, email: nextSession.user.email ?? null };
           setCachedUser(identity);
           writeCachedUser(nextSession.user);
+        } else if (error && isRetryableNetworkError(error) && localSnapshot) {
+          // 离线或临时网络异常且存在本地登录快照：保留离线 SWR 访问
+          setCachedUser(localSnapshot);
         } else {
           setCachedUser(null);
           writeCachedUser(null);
@@ -135,14 +158,18 @@ export function useAuth() {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession ?? null);
       if (nextSession?.user) {
         const identity = { id: nextSession.user.id, email: nextSession.user.email ?? null };
         setCachedUser(identity);
         writeCachedUser(nextSession.user);
-      } else {
+      } else if (
+        event === 'SIGNED_OUT' ||
+        (event !== 'INITIAL_SESSION' &&
+          (typeof navigator === 'undefined' || navigator.onLine))
+      ) {
         setCachedUser(null);
         writeCachedUser(null);
       }
@@ -194,18 +221,41 @@ export function useAuth() {
     if (uid) {
       clearCachedCloudTodos(uid);
     }
+    setSession(null);
     setCachedUser(null);
     writeCachedUser(null);
     if (!client) return;
-    const { error } = await client.auth.signOut();
-    if (error) throw new Error(translateAuthError(error.message));
+    try {
+      const { error } = await client.auth.signOut();
+      if (error) {
+        await client.auth.signOut({ scope: 'local' }).catch(() => {});
+        if (!isRetryableNetworkError(error)) {
+          throw new Error(translateAuthError(error.message));
+        }
+      }
+    } catch (err) {
+      await client.auth.signOut({ scope: 'local' }).catch(() => {});
+      if (!isRetryableNetworkError(err)) {
+        throw err instanceof Error ? err : new Error('退出登录失败');
+      }
+    }
   }, [session?.user?.id, cachedUser?.id]);
 
-  const updateCloudConfig = useCallback((url: string, anonKey: string) => {
-    const next = saveRuntimeSupabaseConfig(url, anonKey);
-    setForceLocalMode(false);
-    setConfig(next);
-  }, []);
+  const updateCloudConfig = useCallback(
+    (url: string, anonKey: string) => {
+      const next = saveRuntimeSupabaseConfig(url, anonKey);
+      const prevUid = session?.user?.id ?? cachedUser?.id;
+      if (prevUid) {
+        clearCachedCloudTodos(prevUid);
+      }
+      setSession(null);
+      setCachedUser(null);
+      writeCachedUser(null);
+      setForceLocalMode(false);
+      setConfig(next);
+    },
+    [session?.user?.id, cachedUser?.id]
+  );
 
   const disconnectCloud = useCallback(async () => {
     const client = getSupabaseClient();

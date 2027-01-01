@@ -93,6 +93,7 @@ export interface CalendarTodoInstance {
 }
 
 export interface CreateTodoInput {
+  id?: string;
   title: string;
   date: string; // YYYY-MM-DD
   color?: TodoColor;

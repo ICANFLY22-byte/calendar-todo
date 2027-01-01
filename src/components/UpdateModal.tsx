@@ -5,25 +5,32 @@ import { CURRENT_APP_VERSION, type RemoteVersionInfo } from '../lib/updateChecke
 interface UpdateModalProps {
   open: boolean;
   update: RemoteVersionInfo | null;
+  isNativeAndroid?: boolean;
   onDismiss: () => void;
   onSkip: () => void;
 }
 
-export function UpdateModal({ open, update, onDismiss, onSkip }: UpdateModalProps) {
+export function UpdateModal({
+  open,
+  update,
+  isNativeAndroid = true,
+  onDismiss,
+  onSkip,
+}: UpdateModalProps) {
   const [copied, setCopied] = useState(false);
 
+  const isForced = Boolean(update?.forceUpdate) && isNativeAndroid;
+
   useEffect(() => {
-    if (!open || !update || update.forceUpdate) return;
+    if (!open || !update || isForced) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDismiss();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, update, onDismiss]);
+  }, [open, update, isForced, onDismiss]);
 
-  if (!open || !update) return null;
-
-  const isForced = Boolean(update.forceUpdate);
+  if (!open || !update || !isNativeAndroid) return null;
 
   const handleCopy = async () => {
     try {
@@ -73,7 +80,7 @@ export function UpdateModal({ open, update, onDismiss, onSkip }: UpdateModalProp
           )}
         </div>
 
-        <div className="safe-bottom space-y-4 p-4">
+        <div className="space-y-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           {/* 版本号对比 */}
           <div className="flex items-center justify-center gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50 py-2.5 text-[13px] dark:border-[#2a2a31] dark:bg-[#141417]">
             <span className="rounded bg-zinc-200/80 px-2 py-0.5 font-mono text-[12px] text-zinc-700 dark:bg-[#25252c] dark:text-[#a1a1aa]">

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarDays, Check, Flag, Repeat, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
 import {
   COLOR_META,
@@ -23,7 +23,10 @@ interface TodoModalProps {
   instance?: CalendarTodoInstance | null;
   onClose: () => void;
   onCreate: (input: CreateTodoInput) => Promise<unknown>;
-  onUpdate: (id: string, patch: UpdateTodoInput) => Promise<unknown>;
+  onUpdate: (
+    id: string,
+    patch: UpdateTodoInput | ((current: TodoItem) => UpdateTodoInput)
+  ) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
   onExcludeOccurrence: (todo: TodoItem, occurrenceDate: string) => Promise<unknown>;
 }
@@ -53,21 +56,26 @@ export function TodoModal({
   const [confirmDeleteSeries, setConfirmDeleteSeries] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const instanceRef = useRef(instance);
+  instanceRef.current = instance;
+
+  const instanceTodoId = instance?.todo.id ?? null;
 
   useEffect(() => {
     if (!open) return;
     setError('');
     setConfirmDeleteSeries(false);
     setSubmitting(false);
-    if (mode === 'edit' && instance) {
-      setTitle(instance.todo.title);
-      setDate(instance.todo.date);
-      setColor(instance.todo.color);
-      setPriority(instance.todo.priority);
-      setNote(instance.todo.note);
-      setRepeatType(instance.todo.repeatType);
-      setRepeatEndDate(instance.todo.repeatEndDate ?? '');
-      setCompleted(instance.completed);
+    const currentInstance = instanceRef.current;
+    if (mode === 'edit' && currentInstance) {
+      setTitle(currentInstance.todo.title);
+      setDate(currentInstance.todo.date);
+      setColor(currentInstance.todo.color);
+      setPriority(currentInstance.todo.priority);
+      setNote(currentInstance.todo.note);
+      setRepeatType(currentInstance.todo.repeatType);
+      setRepeatEndDate(currentInstance.todo.repeatEndDate ?? '');
+      setCompleted(currentInstance.completed);
     } else {
       setTitle('');
       setDate(initialDate);
@@ -78,7 +86,7 @@ export function TodoModal({
       setRepeatEndDate('');
       setCompleted(false);
     }
-  }, [open, mode, instance, initialDate]);
+  }, [open, mode, instanceTodoId, occurrenceDate, initialDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +120,7 @@ export function TodoModal({
 
     // 0ms 乐观关闭弹窗，写入后台无感同步（失败自动回滚并 Toast 提示）
     if (mode === 'edit' && todo && instance) {
-      const patch: UpdateTodoInput = {
+      const basePatch: UpdateTodoInput = {
         title: trimmed,
         date,
         color,
@@ -123,21 +131,28 @@ export function TodoModal({
       };
 
       if (repeatType === 'none') {
-        patch.completed = completed;
-        patch.completedDates = [];
-        patch.excludedDates = [];
+        basePatch.completed = completed;
+        basePatch.completedDates = [];
+        basePatch.excludedDates = [];
+        onClose();
+        void onUpdate(todo.id, basePatch).catch(() => {});
       } else {
-        const nextSet = new Set(todo.completedDates);
-        if (completed) {
-          nextSet.add(occurrenceDate);
-        } else {
-          nextSet.delete(occurrenceDate);
-        }
-        patch.completedDates = Array.from(nextSet).sort();
+        // 单次待办转为重复任务时，完成日期记在新的开始日期上，避免产生孤立历史日期
+        const targetDate = todo.repeatType === 'none' ? date : occurrenceDate;
+        onClose();
+        void onUpdate(todo.id, (current) => {
+          const nextSet = new Set(current.completedDates);
+          if (completed) {
+            nextSet.add(targetDate);
+          } else {
+            nextSet.delete(targetDate);
+          }
+          return {
+            ...basePatch,
+            completedDates: Array.from(nextSet).sort(),
+          };
+        }).catch(() => {});
       }
-
-      onClose();
-      void onUpdate(todo.id, patch).catch(() => {});
     } else {
       onClose();
       void onCreate({
@@ -213,14 +228,18 @@ export function TodoModal({
 
         <form
           onSubmit={handleSubmit}
-          className="safe-bottom max-h-[calc(92vh-60px)] space-y-4 overflow-y-auto p-5 thin-scroll"
+          className="max-h-[calc(92vh-60px)] space-y-4 overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] thin-scroll"
         >
           {/* 标题输入 */}
           <div>
-            <label className="mb-1.5 block text-[12px] font-semibold text-zinc-600 dark:text-slate-300">
+            <label
+              htmlFor="todo-modal-title-input"
+              className="mb-1.5 block text-[12px] font-semibold text-zinc-600 dark:text-slate-300"
+            >
               待办内容
             </label>
             <input
+              id="todo-modal-title-input"
               type="text"
               autoFocus
               value={title}
@@ -233,11 +252,15 @@ export function TodoModal({
           {/* 日期 & 色条标签 */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-zinc-600 dark:text-slate-300">
+              <label
+                htmlFor="todo-modal-date-input"
+                className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-zinc-600 dark:text-slate-300"
+              >
                 <CalendarDays className="h-3.5 w-3.5 opacity-75" />
                 <span>{repeatType === 'none' ? '日期' : '开始日期'}</span>
               </label>
               <input
+                id="todo-modal-date-input"
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -252,7 +275,11 @@ export function TodoModal({
                   {activeColorMeta.label}
                 </span>
               </div>
-              <div className="surface-muted flex h-[38px] items-center justify-between rounded-xl border border-soft px-2.5">
+              <div
+                role="group"
+                aria-label="色条标签"
+                className="surface-muted flex h-[38px] items-center justify-between rounded-xl border border-soft px-2.5"
+              >
                 {COLOR_ORDER.map((c) => {
                   const meta = COLOR_META[c];
                   const active = color === c;
@@ -260,6 +287,7 @@ export function TodoModal({
                     <button
                       key={c}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setColor(c)}
                       aria-label={`颜色：${meta.label}`}
                       title={meta.label}
@@ -291,6 +319,7 @@ export function TodoModal({
                   <button
                     key={p}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setPriority(p)}
                     className={`flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-[12px] font-semibold transition-all ${
                       active
@@ -320,6 +349,7 @@ export function TodoModal({
                   <button
                     key={opt.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setRepeatType(opt.value)}
                     className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-all ${
                       active
@@ -336,11 +366,16 @@ export function TodoModal({
             {repeatType !== 'none' && (
               <div className="animate-fade-in space-y-2 border-t border-soft pt-2.5">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="shrink-0 text-[12px] text-zinc-500 dark:text-slate-400">
+                  <label
+                    htmlFor="todo-modal-repeat-end-input"
+                    className="shrink-0 text-[12px] text-zinc-500 dark:text-slate-400"
+                  >
                     截止日期（可选）
-                  </span>
+                  </label>
                   <input
+                    id="todo-modal-repeat-end-input"
                     type="date"
+                    aria-label="重复截止日期"
                     value={repeatEndDate}
                     min={date}
                     onChange={(e) => setRepeatEndDate(e.target.value)}
@@ -359,11 +394,15 @@ export function TodoModal({
 
           {/* 备注 */}
           <div>
-            <label className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-zinc-600 dark:text-slate-300">
+            <label
+              htmlFor="todo-modal-note-input"
+              className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-zinc-600 dark:text-slate-300"
+            >
               <StickyNote className="h-3.5 w-3.5 opacity-75" />
               <span>备注（可选）</span>
             </label>
             <textarea
+              id="todo-modal-note-input"
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -376,6 +415,8 @@ export function TodoModal({
           {mode === 'edit' && (
             <button
               type="button"
+              role="checkbox"
+              aria-checked={completed}
               onClick={() => setCompleted((v) => !v)}
               className="surface-muted flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-soft px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-700 transition-colors hover:border-emerald-500/40 dark:text-slate-200"
             >
@@ -401,7 +442,10 @@ export function TodoModal({
           )}
 
           {error && (
-            <p className="rounded-xl border border-rose-500/30 bg-rose-500/12 px-3 py-2 text-[12px] text-rose-700 dark:text-rose-300">
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/12 px-3 py-2 text-[12px] text-rose-700 dark:text-rose-300"
+            >
               {error}
             </p>
           )}
