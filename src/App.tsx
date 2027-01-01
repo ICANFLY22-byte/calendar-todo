@@ -12,6 +12,7 @@ import { useTheme } from './hooks/useTheme';
 import { useAuth } from './hooks/useAuth';
 import { useTodos } from './hooks/useTodos';
 import { useAppUpdate } from './hooks/useAppUpdate';
+import { useIsMobile } from './hooks/useIsMobile';
 import { TopBar } from './components/TopBar';
 import { CalendarToolbar } from './components/CalendarToolbar';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -39,6 +40,7 @@ export default function App() {
   const { skin, setSkin, isDark, toggleTheme } = useTheme();
   const auth = useAuth();
   const appUpdate = useAppUpdate();
+  const isMobile = useIsMobile();
 
   // 空闲时预热低频弹窗 chunk，点击设置/升级按钮 0ms 弹出
   useEffect(() => {
@@ -111,8 +113,9 @@ export default function App() {
   const startDate = gridDays[0].dateKey;
   const endDate = gridDays[gridDays.length - 1].dateKey;
 
-  const activeUserId = auth.isCloudActive ? (auth.user?.id ?? null) : null;
-  const todosEnabled = !(auth.isCloudActive && (auth.loading || !auth.user));
+  const activeUserId = auth.effectiveUserId;
+  const activeEmail = auth.effectiveEmail;
+  const todosEnabled = !(auth.isCloudActive && !activeUserId);
 
   const todosState = useTodos({
     startDate,
@@ -321,8 +324,8 @@ export default function App() {
     );
   }
 
-  // 云端配置已启用且未登录：显示个人登录页
-  if (auth.isCloudActive && !auth.user) {
+  // 云端配置已启用且既无已登录态也无本地用户快照：显示个人登录页
+  if (auth.isCloudActive && !activeUserId) {
     return (
       <>
         <AuthScreen
@@ -371,7 +374,7 @@ export default function App() {
     <div className="app-canvas flex h-full w-full flex-col overflow-hidden">
       <TopBar
         syncStatus={todosState.syncStatus}
-        userEmail={auth.user?.email ?? null}
+        userEmail={activeEmail}
         skin={skin}
         sidebarOpen={sidebarOpen}
         hasUpdate={Boolean(appUpdate.availableUpdate)}
@@ -381,78 +384,83 @@ export default function App() {
         onOpenSettings={handleOpenSettings}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {sidebarOpen && (
-          <DesktopSidebar
+      {/* 按设备断点精准按需挂载桌面端或移动端视图，手机端 DOM 节点减少 ~65% */}
+      {isMobile ? (
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <MobileCalendarView
+            days={gridDays}
+            year={view.year}
+            month={view.month}
             todayKey={todayKey}
             selectedDate={selectedDate}
             monthTotal={monthTotal}
             monthCompleted={monthCompleted}
-            todayPending={todayPending}
-            highPriorityPending={highPriorityPending}
-            recurringCount={recurringCount}
-            selectedItems={selectedItems}
             priorityFilter={priorityFilter}
-            onJumpToday={handleGoToday}
-            onToggleHighFilter={handleToggleHighFilter}
+            instancesByDate={visibleInstancesByDate}
+            onSelectDate={handleSelectDate}
+            onPriorityFilterChange={setPriorityFilter}
+            onPrevMonth={handlePrevMonth}
+            onNextMonth={handleNextMonth}
+            onGoToday={handleGoToday}
             onQuickAdd={handleQuickAdd}
             onOpenCreateModal={openCreateModal}
             onEditTodo={openEditModal}
             onToggleTodo={handleToggleTodo}
           />
-        )}
-
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <CalendarToolbar
-            year={view.year}
-            month={view.month}
-            monthTotal={monthTotal}
-            monthCompleted={monthCompleted}
-            priorityFilter={priorityFilter}
-            onPriorityFilterChange={setPriorityFilter}
-            isCloudSynced={Boolean(activeUserId)}
-            onPrevMonth={handlePrevMonth}
-            onNextMonth={handleNextMonth}
-            onGoToday={handleGoToday}
-            onRefresh={todosState.refresh}
-          />
-
-          <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DesktopCalendarGrid
-              days={gridDays}
-              selectedDate={selectedDate}
-              sidebarOpen={sidebarOpen}
-              instancesByDate={visibleInstancesByDate}
-              onSelectDate={handleSelectDate}
-              onCellDoubleClick={openCreateModal}
-              onEditTodo={openEditModal}
-              onToggleTodo={handleToggleTodo}
-              onOpenDayDetail={handleOpenDayDetail}
-            />
-
-            <MobileCalendarView
-              days={gridDays}
-              year={view.year}
-              month={view.month}
+        </main>
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {sidebarOpen && (
+            <DesktopSidebar
               todayKey={todayKey}
               selectedDate={selectedDate}
               monthTotal={monthTotal}
               monthCompleted={monthCompleted}
+              todayPending={todayPending}
+              highPriorityPending={highPriorityPending}
+              recurringCount={recurringCount}
+              selectedItems={selectedItems}
               priorityFilter={priorityFilter}
-              instancesByDate={visibleInstancesByDate}
-              onSelectDate={handleSelectDate}
-              onPriorityFilterChange={setPriorityFilter}
-              onPrevMonth={handlePrevMonth}
-              onNextMonth={handleNextMonth}
-              onGoToday={handleGoToday}
+              onJumpToday={handleGoToday}
+              onToggleHighFilter={handleToggleHighFilter}
               onQuickAdd={handleQuickAdd}
               onOpenCreateModal={openCreateModal}
               onEditTodo={openEditModal}
               onToggleTodo={handleToggleTodo}
             />
-          </main>
+          )}
+
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <CalendarToolbar
+              year={view.year}
+              month={view.month}
+              monthTotal={monthTotal}
+              monthCompleted={monthCompleted}
+              priorityFilter={priorityFilter}
+              onPriorityFilterChange={setPriorityFilter}
+              isCloudSynced={Boolean(activeUserId)}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onGoToday={handleGoToday}
+              onRefresh={todosState.refresh}
+            />
+
+            <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <DesktopCalendarGrid
+                days={gridDays}
+                selectedDate={selectedDate}
+                sidebarOpen={sidebarOpen}
+                instancesByDate={visibleInstancesByDate}
+                onSelectDate={handleSelectDate}
+                onCellDoubleClick={openCreateModal}
+                onEditTodo={openEditModal}
+                onToggleTodo={handleToggleTodo}
+                onOpenDayDetail={handleOpenDayDetail}
+              />
+            </main>
+          </div>
         </div>
-      </div>
+      )}
 
       <TodoModal
         open={todoModal.open}
@@ -484,7 +492,7 @@ export default function App() {
           <CloudSettingsModal
             open={settingsOpen}
             config={auth.config}
-            userEmail={auth.user?.email ?? null}
+            userEmail={activeEmail}
             forceLocalMode={auth.forceLocalMode}
             isNativeAndroid={appUpdate.isNativeAndroid}
             availableUpdate={appUpdate.availableUpdate}

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type FormEvent } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
@@ -24,6 +24,7 @@ import {
   type CalendarDay,
 } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { QuickAddBar } from './QuickAddBar';
 
 interface MobileCalendarViewProps {
   days: CalendarDay[];
@@ -98,8 +99,6 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   onToggleTodo,
 }: MobileCalendarViewProps) {
   const [activeTab, setActiveTab] = useState<'today' | 'month'>('today');
-  const [quickTitle, setQuickTitle] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const weekDays = useMemo(
     () => getWeekStripDays(selectedDate, todayKey),
@@ -113,21 +112,6 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   const monthPct = monthTotal > 0 ? Math.round((monthCompleted / monthTotal) * 100) : 0;
   const rowCount = Math.ceil(days.length / 7);
   const isSelectedToday = selectedDate === todayKey;
-
-  const handleQuickSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = quickTitle.trim();
-    if (!trimmed || submitting) return;
-    setSubmitting(true);
-    setQuickTitle('');
-    try {
-      await onQuickAdd(selectedDate, trimmed);
-    } catch {
-      setQuickTitle(trimmed);
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const renderFilterPills = () => (
     <div
@@ -384,26 +368,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
             )}
           </div>
 
-          {/* 底部快速输入框（紧贴导航栏上方，单手好打字） */}
-          <form onSubmit={handleQuickSubmit} className="shrink-0 px-3 pb-2.5 pt-1">
-            <div className="surface-card flex items-center gap-2 rounded-2xl border px-3.5 py-2 shadow-sm transition-colors focus-within:border-emerald-500/60">
-              <input
-                type="text"
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder={`快速添加 ${formatDayHeading(selectedDate)} 待办...`}
-                className="min-w-0 flex-1 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
-              />
-              <button
-                type="submit"
-                disabled={!quickTitle.trim() || submitting}
-                aria-label="快速添加待办"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.5} />
-              </button>
-            </div>
-          </form>
+          {/* 底部快速输入框（独立状态隔离，打字不重绘列表与周历） */}
+          <QuickAddBar
+            dateKey={selectedDate}
+            placeholder={`快速添加 ${formatDayHeading(selectedDate)} 待办...`}
+            ariaLabel="快速添加待办"
+            variant="mobile"
+            onSubmit={onQuickAdd}
+          />
         </div>
       ) : (
         /* ==================== TAB 2：全屏月历视图（清爽一目了然） ==================== */
@@ -488,7 +460,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                       onSelectDate(day.dateKey);
                       setActiveTab('today');
                     }}
-                    className={`relative flex min-h-0 cursor-pointer flex-col overflow-hidden p-1 text-left transition-colors active:bg-black/5 dark:active:bg-white/[0.06] ${
+                    className={`cal-cell relative flex min-h-0 cursor-pointer flex-col overflow-hidden p-1 text-left transition-colors active:bg-black/5 dark:active:bg-white/[0.06] ${
                       isLastColumn ? '' : 'border-r border-soft'
                     } ${isLastRow ? '' : 'border-b border-soft'} ${
                       day.isToday

@@ -137,4 +137,23 @@ describe('recurrence engine', () => {
     const expanded = expandTodosForRange(items, '2027-01-01', '2027-01-01');
     expect(expanded.map((i) => i.todo.id)).toEqual(['h1', 'h2', 'm', 'l', 'n']);
   });
+
+  it('expands 60 recurring todos across a 42-day grid quickly and accurately', () => {
+    const types: TodoItem['repeatType'][] = ['daily', 'weekdays', 'weekly', 'monthly'];
+    const batch = Array.from({ length: 60 }, (_, idx) =>
+      makeTodo({
+        id: `perf-${idx}`,
+        title: `任务${idx}`,
+        date: '2026-12-28',
+        repeatType: types[idx % types.length],
+        completedDates: idx % 2 === 0 ? ['2027-01-05'] : [],
+        excludedDates: idx % 3 === 0 ? ['2027-01-10'] : [],
+      })
+    );
+    const t0 = performance.now();
+    const result = expandTodosForRange(batch, '2026-12-28', '2027-02-07');
+    const elapsed = performance.now() - t0;
+    expect(result.length).toBeGreaterThan(500);
+    expect(elapsed).toBeLessThan(100);
+  });
 });

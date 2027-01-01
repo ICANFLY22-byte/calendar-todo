@@ -32,6 +32,7 @@ interface UseTodosOptions {
 }
 
 const FOCUS_REFRESH_THROTTLE_MS = 10000;
+const REALTIME_CONNECT_DELAY_MS = 150;
 
 function sortTodos(items: TodoItem[]): TodoItem[] {
   return [...items].sort((a, b) =>
@@ -63,6 +64,7 @@ export function useTodos({
   const callbacksRef = useRef({ onError, onSuccess });
   const requestIdRef = useRef(0);
   const lastFocusRefreshRef = useRef(0);
+  const hydratedFromCacheRef = useRef(false);
 
   // 竞态安全映射：允许用户在刚新增的 temp 待办上立刻勾选/编辑/删除（0ms）
   const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
@@ -72,20 +74,21 @@ export function useTodos({
   todosRef.current = todos;
   callbacksRef.current = { onError, onSuccess };
 
-  const persistCloudCache = useCallback(
-    (next: TodoItem[]) => {
-      if (userId) {
-        writeCachedCloudTodos(userId, next);
-      }
-    },
-    [userId]
-  );
+  // 将 SWR 缓存持久化移出 React 状态更新器，异步写入不阻塞点击当帧渲染
+  useEffect(() => {
+    if (!enabled || !userId || !hydratedFromCacheRef.current) return;
+    const timer = window.setTimeout(() => {
+      writeCachedCloudTodos(userId, todos);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [todos, userId, enabled]);
 
   const loadAll = useCallback(
     async (silent = false) => {
       const reqId = ++requestIdRef.current;
 
       if (!enabled) {
+        hydratedFromCacheRef.current = false;
         setTodos([]);
         setLoading(false);
         return;
@@ -97,6 +100,7 @@ export function useTodos({
         if (cached && cached.length > 0) {
           setTodos(sortTodos(cached));
         }
+        hydratedFromCacheRef.current = true;
       }
 
       if (!silent) {
@@ -112,8 +116,8 @@ export function useTodos({
         const items = await fetchAllTodos(userId);
         if (reqId !== requestIdRef.current) return;
         const sorted = sortTodos(items);
+        hydratedFromCacheRef.current = Boolean(userId);
         setTodos(sorted);
-        persistCloudCache(sorted);
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
         if (reqId !== requestIdRef.current) return;
@@ -132,7 +136,7 @@ export function useTodos({
         }
       }
     },
-    [userId, enabled, persistCloudCache]
+    [userId, enabled]
   );
 
   const loadAllRef = useRef(loadAll);
@@ -143,49 +147,44 @@ export function useTodos({
     void loadAll(false);
   }, [loadAll]);
 
-  // 云端模式：单条持久 WebSocket 实时订阅
+  // 云端模式：延后 150ms 建立单条持久 WebSocket，避开首帧渲染与首屏请求竞争
   useEffect(() => {
     if (!enabled || !userId) return;
 
-    const unsubscribe = subscribeTodos(
-      userId,
-      (event) => {
-        if (event.eventType === 'INSERT' && event.newItem) {
-          const item = event.newItem;
-          setTodos((prev) => {
-            const exists = prev.some((t) => t.id === item.id);
-            const next = exists
-              ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
-              : sortTodos([...prev, item]);
-            persistCloudCache(next);
-            return next;
-          });
-        } else if (event.eventType === 'UPDATE' && event.newItem) {
-          const item = event.newItem;
-          setTodos((prev) => {
-            const exists = prev.some((t) => t.id === item.id);
-            const next = exists
-              ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
-              : sortTodos([...prev, item]);
-            persistCloudCache(next);
-            return next;
-          });
-        } else if (event.eventType === 'DELETE' && event.oldId) {
-          setTodos((prev) => {
-            const next = prev.filter((t) => t.id !== event.oldId);
-            persistCloudCache(next);
-            return next;
-          });
+    let unsubscribe: (() => void) | null = null;
+    const connectTimer = window.setTimeout(() => {
+      unsubscribe = subscribeTodos(
+        userId,
+        (event) => {
+          if (event.eventType === 'INSERT' && event.newItem) {
+            const item = event.newItem;
+            setTodos((prev) =>
+              prev.some((t) => t.id === item.id)
+                ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
+                : sortTodos([...prev, item])
+            );
+          } else if (event.eventType === 'UPDATE' && event.newItem) {
+            const item = event.newItem;
+            setTodos((prev) =>
+              prev.some((t) => t.id === item.id)
+                ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
+                : sortTodos([...prev, item])
+            );
+          } else if (event.eventType === 'DELETE' && event.oldId) {
+            setTodos((prev) => prev.filter((t) => t.id !== event.oldId));
+          }
+        },
+        (status) => {
+          if (status === 'subscribed') {
+            setSyncStatus('synced');
+          } else if (status === 'error') {
+            setSyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
+            );
+          }
         }
-      },
-      (status) => {
-        if (status === 'subscribed') {
-          setSyncStatus('synced');
-        } else if (status === 'error') {
-          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
-        }
-      }
-    );
+      );
+    }, REALTIME_CONNECT_DELAY_MS);
 
     const handleRefresh = () => {
       if (document.visibilityState !== 'visible') return;
@@ -208,13 +207,14 @@ export function useTodos({
     window.addEventListener('offline', handleOffline);
 
     return () => {
-      unsubscribe();
+      window.clearTimeout(connectTimer);
+      unsubscribe?.();
       window.removeEventListener('focus', handleRefresh);
       document.removeEventListener('visibilitychange', handleRefresh);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [enabled, userId, persistCloudCache]);
+  }, [enabled, userId]);
 
   // 纯内存按当前月历视口展开（< 0.5ms，翻月/翻周 0ms 瞬切）
   const instances = useMemo(
@@ -295,7 +295,6 @@ export function useTodos({
           const merged: TodoItem = tempItem
             ? {
                 ...created,
-                // 若用户在写入完成前又改过这条 temp 记录，保留其最新本地编辑状态
                 title: tempItem.title,
                 date: tempItem.date,
                 color: tempItem.color,
@@ -308,12 +307,10 @@ export function useTodos({
                 excludedDates: tempItem.excludedDates,
               }
             : created;
-          const next = sortTodos([
+          return sortTodos([
             ...prev.filter((t) => t.id !== tempId && t.id !== created.id),
             merged,
           ]);
-          persistCloudCache(next);
-          return next;
         });
         setSyncStatus(userId ? 'synced' : 'local');
         return created;
@@ -327,7 +324,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId, persistCloudCache]
+    [userId]
   );
 
   const editTodo = useCallback(
@@ -349,12 +346,7 @@ export function useTodos({
                 : previousItem.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
-        // 0ms 立即更新 UI 与本地缓存
-        setTodos((prev) => {
-          const next = sortTodos(prev.map((t) => (t.id === id ? nextItem : t)));
-          persistCloudCache(next);
-          return next;
-        });
+        setTodos((prev) => sortTodos(prev.map((t) => (t.id === id ? nextItem : t))));
       }
       if (userId) setSyncStatus('syncing');
 
@@ -362,24 +354,18 @@ export function useTodos({
         const realId = await resolveRealId(id);
         if (!realId) return undefined;
         const updated = await updateTodo(realId, patch, userId);
-        setTodos((prev) => {
-          const next = sortTodos(
+        setTodos((prev) =>
+          sortTodos(
             prev.some((t) => t.id === updated.id)
               ? prev.map((t) => (t.id === updated.id ? updated : t))
               : [...prev.filter((t) => t.id !== id), updated]
-          );
-          persistCloudCache(next);
-          return next;
-        });
+          )
+        );
         setSyncStatus(userId ? 'synced' : 'local');
         return updated;
       } catch (err) {
         if (previousItem) {
-          setTodos((prev) => {
-            const next = sortTodos([...prev.filter((t) => t.id !== id), previousItem]);
-            persistCloudCache(next);
-            return next;
-          });
+          setTodos((prev) => sortTodos([...prev.filter((t) => t.id !== id), previousItem]));
         }
         setSyncStatus(userId ? 'error' : 'local');
         const msg = err instanceof Error ? err.message : '更新待办失败';
@@ -387,7 +373,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId, persistCloudCache, resolveRealId]
+    [userId, resolveRealId]
   );
 
   const toggleTodo = useCallback(
@@ -414,12 +400,7 @@ export function useTodos({
         deletedTempIdsRef.current.add(id);
       }
 
-      // 0ms 立即移除并更新缓存
-      setTodos((prev) => {
-        const next = prev.filter((t) => t.id !== id);
-        persistCloudCache(next);
-        return next;
-      });
+      setTodos((prev) => prev.filter((t) => t.id !== id));
       if (userId) setSyncStatus('syncing');
 
       try {
@@ -432,12 +413,11 @@ export function useTodos({
         setSyncStatus(userId ? 'synced' : 'local');
       } catch (err) {
         if (removedItem) {
-          setTodos((prev) => {
-            if (prev.some((t) => t.id === removedItem.id)) return prev;
-            const next = sortTodos([...prev, removedItem]);
-            persistCloudCache(next);
-            return next;
-          });
+          setTodos((prev) =>
+            prev.some((t) => t.id === removedItem.id)
+              ? prev
+              : sortTodos([...prev, removedItem])
+          );
         }
         setSyncStatus(userId ? 'error' : 'local');
         const msg = err instanceof Error ? err.message : '删除待办失败';
@@ -445,7 +425,7 @@ export function useTodos({
         throw err;
       }
     },
-    [userId, persistCloudCache, resolveRealId]
+    [userId, resolveRealId]
   );
 
   const migrateLocalToCloud = useCallback(async () => {

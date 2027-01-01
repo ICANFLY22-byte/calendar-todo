@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Plus, Repeat, X } from 'lucide-react';
+import { useEffect } from 'react';
+import { Check, Repeat, X } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { QuickAddBar } from './QuickAddBar';
 
 interface DayDetailModalProps {
   open: boolean;
@@ -23,9 +24,6 @@ export function DayDetailModal({
   onEditTodo,
   onToggleTodo,
 }: DayDetailModalProps) {
-  const [title, setTitle] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -36,21 +34,6 @@ export function DayDetailModal({
   }, [open, onClose]);
 
   if (!open) return null;
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed || submitting) return;
-    setSubmitting(true);
-    setTitle('');
-    try {
-      await onQuickAdd(dateKey, trimmed);
-    } catch {
-      setTitle(trimmed);
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   return (
     <div
@@ -82,24 +65,13 @@ export function DayDetailModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="shrink-0 border-b border-soft p-3">
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="快速添加待办，回车确认..."
-              className="surface-muted min-w-0 flex-1 rounded-xl border border-soft px-3 py-1.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500/70 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
-            />
-            <button
-              type="submit"
-              disabled={!title.trim() || submitting}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm disabled:opacity-40"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        </form>
+        <QuickAddBar
+          dateKey={dateKey}
+          placeholder="快速添加待办，回车确认..."
+          ariaLabel="快速添加待办"
+          variant="modal"
+          onSubmit={onQuickAdd}
+        />
 
         <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3 thin-scroll">
           {items.length === 0 ? (

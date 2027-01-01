@@ -1,4 +1,4 @@
-import { memo, useState, type FormEvent } from 'react';
+import { memo } from 'react';
 import {
   CalendarCheck,
   Check,
@@ -16,6 +16,7 @@ import {
 } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { QuickAddBar } from './QuickAddBar';
 
 interface DesktopSidebarProps {
   todayKey: string;
@@ -52,9 +53,6 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   onEditTodo,
   onToggleTodo,
 }: DesktopSidebarProps) {
-  const [quickTitle, setQuickTitle] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
   const percent = monthTotal > 0 ? Math.round((monthCompleted / monthTotal) * 100) : 0;
   const radius = 25;
   const circumference = 2 * Math.PI * radius;
@@ -62,21 +60,6 @@ export const DesktopSidebar = memo(function DesktopSidebar({
 
   const isSelectedToday = selectedDate === todayKey;
   const selectedCompleted = selectedItems.filter((i) => i.completed).length;
-
-  const handleQuickSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = quickTitle.trim();
-    if (!trimmed || submitting) return;
-    setSubmitting(true);
-    setQuickTitle('');
-    try {
-      await onQuickAdd(selectedDate, trimmed);
-    } catch {
-      setQuickTitle(trimmed);
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   return (
     <aside className="hidden w-[292px] shrink-0 flex-col gap-3 overflow-hidden p-3 pr-0 lg:flex">
@@ -217,26 +200,14 @@ export const DesktopSidebar = memo(function DesktopSidebar({
           </button>
         </div>
 
-        {/* 快速输入栏 */}
-        <form onSubmit={handleQuickSubmit} className="shrink-0 px-3 pt-3">
-          <div className="surface-muted flex items-center gap-1.5 rounded-xl border border-soft px-2.5 py-1.5 transition-colors focus-within:border-emerald-500/60">
-            <input
-              type="text"
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="快速记一条，回车保存..."
-              className="min-w-0 flex-1 bg-transparent py-0.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-            <button
-              type="submit"
-              disabled={!quickTitle.trim() || submitting}
-              aria-label="快速添加"
-              className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-emerald-500 text-white transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-            </button>
-          </div>
-        </form>
+        {/* 快速输入栏（独立状态隔离，打字不重绘侧边栏与月历） */}
+        <QuickAddBar
+          dateKey={selectedDate}
+          placeholder="快速记一条，回车保存..."
+          ariaLabel="快速添加"
+          variant="sidebar"
+          onSubmit={onQuickAdd}
+        />
 
         {/* 当日任务卡片列表 */}
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 thin-scroll">

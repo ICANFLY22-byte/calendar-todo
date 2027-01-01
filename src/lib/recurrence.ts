@@ -9,8 +9,43 @@ import { formatDateKey, parseDateKey } from './dateUtils';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
+interface RangeDayDescriptor {
+  dateKey: string;
+  day: number;
+  dow: number;
+  monthMaxDay: number;
+}
+
 function daysInMonth(year: number, monthIndex: number): number {
   return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function buildRangeDescriptors(startDate: string, endDate: string): RangeDayDescriptor[] {
+  const start = parseDateKey(startDate);
+  const end = parseDateKey(endDate);
+  const result: RangeDayDescriptor[] = [];
+  const monthMaxCache = new Map<number, number>();
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+
+  while (cursor <= end) {
+    const y = cursor.getFullYear();
+    const m = cursor.getMonth();
+    const monthKey = y * 12 + m;
+    let maxDay = monthMaxCache.get(monthKey);
+    if (maxDay === undefined) {
+      maxDay = daysInMonth(y, m);
+      monthMaxCache.set(monthKey, maxDay);
+    }
+    result.push({
+      dateKey: formatDateKey(cursor),
+      day: cursor.getDate(),
+      dow: cursor.getDay(),
+      monthMaxDay: maxDay,
+    });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return result;
 }
 
 export function isTodoRelevantToRange(
@@ -59,20 +94,24 @@ export function matchesRecurrenceDate(
   return false;
 }
 
+/**
+ * 高性能重复待办展开：预计算视口日期表并外提 Set / 锚点解析，避免内层循环重复 Date 分配
+ */
 export function expandTodosForRange(
   todos: TodoItem[],
   startDate: string,
   endDate: string
 ): CalendarTodoInstance[] {
-  const start = parseDateKey(startDate);
-  const end = parseDateKey(endDate);
+  if (todos.length === 0) return [];
+
+  let dayDescriptors: RangeDayDescriptor[] | null = null;
   const instances: CalendarTodoInstance[] = [];
 
   for (const todo of todos) {
     if (!isTodoRelevantToRange(todo, startDate, endDate)) continue;
 
     if (todo.repeatType === 'none') {
-      if (!todo.excludedDates.includes(todo.date)) {
+      if (todo.excludedDates.length === 0 || !todo.excludedDates.includes(todo.date)) {
         instances.push({
           todo,
           instanceKey: `${todo.id}::${todo.date}`,
@@ -84,31 +123,69 @@ export function expandTodosForRange(
       continue;
     }
 
-    const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-    while (cursor <= end) {
-      const dateKey = formatDateKey(cursor);
-      if (matchesRecurrenceDate(todo, dateKey)) {
+    if (dayDescriptors === null) {
+      dayDescriptors = buildRangeDescriptors(startDate, endDate);
+    }
+
+    const excludedSet = todo.excludedDates.length > 0 ? new Set(todo.excludedDates) : null;
+    const completedSet = todo.completedDates.length > 0 ? new Set(todo.completedDates) : null;
+    const anchor =
+      todo.repeatType === 'weekly' || todo.repeatType === 'monthly'
+        ? parseDateKey(todo.date)
+        : null;
+    const anchorDow = anchor ? anchor.getDay() : -1;
+    const anchorDay = anchor ? anchor.getDate() : -1;
+    const repeatEnd = todo.repeatEndDate;
+
+    for (let i = 0; i < dayDescriptors.length; i++) {
+      const desc = dayDescriptors[i];
+      if (desc.dateKey < todo.date) continue;
+      if (repeatEnd && desc.dateKey > repeatEnd) break;
+      if (excludedSet && excludedSet.has(desc.dateKey)) continue;
+
+      let match = false;
+      switch (todo.repeatType) {
+        case 'daily':
+          match = true;
+          break;
+        case 'weekdays':
+          match = desc.dow >= 1 && desc.dow <= 5;
+          break;
+        case 'weekly':
+          match = desc.dow === anchorDow;
+          break;
+        case 'monthly':
+          match = desc.day === (anchorDay <= desc.monthMaxDay ? anchorDay : desc.monthMaxDay);
+          break;
+      }
+
+      if (match) {
         instances.push({
           todo,
-          instanceKey: `${todo.id}::${dateKey}`,
-          occurrenceDate: dateKey,
-          completed: todo.completedDates.includes(dateKey),
+          instanceKey: `${todo.id}::${desc.dateKey}`,
+          occurrenceDate: desc.dateKey,
+          completed: completedSet ? completedSet.has(desc.dateKey) : false,
           isRecurring: true,
         });
       }
-      cursor.setDate(cursor.getDate() + 1);
     }
   }
 
+  if (instances.length <= 1) return instances;
+
   return instances.sort((a, b) => {
     if (a.occurrenceDate !== b.occurrenceDate) {
-      return a.occurrenceDate.localeCompare(b.occurrenceDate);
+      return a.occurrenceDate < b.occurrenceDate ? -1 : 1;
     }
     const prioDiff = PRIORITY_RANK[a.todo.priority] - PRIORITY_RANK[b.todo.priority];
     if (prioDiff !== 0) {
       return prioDiff;
     }
-    return a.todo.createdAt.localeCompare(b.todo.createdAt);
+    return a.todo.createdAt < b.todo.createdAt
+      ? -1
+      : a.todo.createdAt > b.todo.createdAt
+        ? 1
+        : 0;
   });
 }
 

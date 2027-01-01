@@ -10,10 +10,47 @@ import {
 } from '../lib/supabase';
 import { clearCachedCloudTodos } from '../lib/todoRepository';
 
+interface CachedUserIdentity {
+  id: string;
+  email: string | null;
+}
+
+const LAST_USER_STORAGE_KEY = 'caltodo_last_user_v1';
+
+function readCachedUser(): CachedUserIdentity | null {
+  try {
+    const raw = localStorage.getItem(LAST_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedUserIdentity>;
+    if (typeof parsed.id === 'string' && parsed.id.trim().length > 0) {
+      return { id: parsed.id, email: typeof parsed.email === 'string' ? parsed.email : null };
+    }
+  } catch {
+    // 忽略损坏缓存
+  }
+  return null;
+}
+
+function writeCachedUser(user: User | null): void {
+  try {
+    if (!user) {
+      localStorage.removeItem(LAST_USER_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(
+      LAST_USER_STORAGE_KEY,
+      JSON.stringify({ id: user.id, email: user.email ?? null })
+    );
+  } catch {
+    // 忽略存储异常
+  }
+}
+
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) return '邮箱或密码不正确';
-  if (lower.includes('email not confirmed')) return '邮箱尚未验证，请先到邮箱点击验证链接（或在 Supabase 关闭 Email Confirm）';
+  if (lower.includes('email not confirmed'))
+    return '邮箱尚未验证，请先到邮箱点击验证链接（或在 Supabase 关闭 Email Confirm）';
   if (lower.includes('user already registered')) return '该邮箱已注册，请直接切换到登录';
   if (lower.includes('signup is disabled') || lower.includes('signups not allowed')) {
     return '当前 Supabase 项目已关闭新用户注册（个人私有模式）';
@@ -29,17 +66,33 @@ function translateAuthError(message: string): string {
 
 export function useAuth() {
   const [config, setConfig] = useState<SupabaseConfig>(() => getSupabaseConfig());
+  const [cachedUser, setCachedUser] = useState<CachedUserIdentity | null>(() =>
+    isSupabaseConfigured(getSupabaseConfig()) ? readCachedUser() : null
+  );
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => isSupabaseConfigured(getSupabaseConfig()));
+  const [loading, setLoading] = useState<boolean>(() => {
+    const cfg = getSupabaseConfig();
+    if (!isSupabaseConfigured(cfg)) return false;
+    // 若本地存在上次登录用户快照，跳过阻塞式「正在连接云端」，首帧 0ms 直达日历
+    return readCachedUser() === null;
+  });
   const [forceLocalMode, setForceLocalMode] = useState(false);
 
   const cloudConfigured = isSupabaseConfigured(config);
   const isCloudActive = cloudConfigured && !forceLocalMode;
   const user: User | null = isCloudActive ? (session?.user ?? null) : null;
+  const effectiveUserId: string | null = isCloudActive
+    ? (session?.user?.id ?? cachedUser?.id ?? null)
+    : null;
+  const effectiveEmail: string | null = isCloudActive
+    ? (session?.user?.email ?? cachedUser?.email ?? null)
+    : null;
 
   useEffect(() => {
     if (!cloudConfigured) {
       setSession(null);
+      setCachedUser(null);
+      writeCachedUser(null);
       setLoading(false);
       return;
     }
@@ -47,18 +100,31 @@ export function useAuth() {
     const client = getSupabaseClient();
     if (!client) {
       setSession(null);
+      setCachedUser(null);
+      writeCachedUser(null);
       setLoading(false);
       return;
     }
 
     let mounted = true;
-    setLoading(true);
+    const localSnapshot = readCachedUser();
+    setCachedUser(localSnapshot);
+    setLoading(localSnapshot === null);
 
     client.auth
       .getSession()
       .then(({ data }) => {
         if (!mounted) return;
-        setSession(data.session ?? null);
+        const nextSession = data.session ?? null;
+        setSession(nextSession);
+        if (nextSession?.user) {
+          const identity = { id: nextSession.user.id, email: nextSession.user.email ?? null };
+          setCachedUser(identity);
+          writeCachedUser(nextSession.user);
+        } else {
+          setCachedUser(null);
+          writeCachedUser(null);
+        }
         setLoading(false);
       })
       .catch(() => {
@@ -72,6 +138,14 @@ export function useAuth() {
     } = client.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession ?? null);
+      if (nextSession?.user) {
+        const identity = { id: nextSession.user.id, email: nextSession.user.email ?? null };
+        setCachedUser(identity);
+        writeCachedUser(nextSession.user);
+      } else {
+        setCachedUser(null);
+        writeCachedUser(null);
+      }
       setLoading(false);
     });
 
@@ -84,11 +158,15 @@ export function useAuth() {
   const signIn = useCallback(async (email: string, password: string) => {
     const client = getSupabaseClient();
     if (!client) throw new Error('尚未配置 Supabase 云端连接');
-    const { error } = await client.auth.signInWithPassword({
+    const { data, error } = await client.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
     if (error) throw new Error(translateAuthError(error.message));
+    if (data.user) {
+      setCachedUser({ id: data.user.id, email: data.user.email ?? null });
+      writeCachedUser(data.user);
+    }
     setForceLocalMode(false);
   }, []);
 
@@ -100,6 +178,10 @@ export function useAuth() {
       password,
     });
     if (error) throw new Error(translateAuthError(error.message));
+    if (data.session?.user) {
+      setCachedUser({ id: data.session.user.id, email: data.session.user.email ?? null });
+      writeCachedUser(data.session.user);
+    }
     setForceLocalMode(false);
     return {
       needsEmailConfirm: !data.session,
@@ -108,14 +190,16 @@ export function useAuth() {
 
   const signOut = useCallback(async () => {
     const client = getSupabaseClient();
-    const uid = session?.user?.id;
+    const uid = session?.user?.id ?? cachedUser?.id;
     if (uid) {
       clearCachedCloudTodos(uid);
     }
+    setCachedUser(null);
+    writeCachedUser(null);
     if (!client) return;
     const { error } = await client.auth.signOut();
     if (error) throw new Error(translateAuthError(error.message));
-  }, [session?.user?.id]);
+  }, [session?.user?.id, cachedUser?.id]);
 
   const updateCloudConfig = useCallback((url: string, anonKey: string) => {
     const next = saveRuntimeSupabaseConfig(url, anonKey);
@@ -125,14 +209,20 @@ export function useAuth() {
 
   const disconnectCloud = useCallback(async () => {
     const client = getSupabaseClient();
+    const uid = session?.user?.id ?? cachedUser?.id;
+    if (uid) {
+      clearCachedCloudTodos(uid);
+    }
     if (client) {
       await client.auth.signOut().catch(() => {});
     }
     clearRuntimeSupabaseConfig();
     setSession(null);
+    setCachedUser(null);
+    writeCachedUser(null);
     setForceLocalMode(false);
     setConfig(getSupabaseConfig());
-  }, []);
+  }, [session?.user?.id, cachedUser?.id]);
 
   const enterLocalPreview = useCallback(() => {
     setForceLocalMode(true);
@@ -149,6 +239,8 @@ export function useAuth() {
     forceLocalMode,
     session,
     user,
+    effectiveUserId,
+    effectiveEmail,
     loading,
     signIn,
     signUp,

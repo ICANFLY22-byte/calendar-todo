@@ -79,7 +79,7 @@ export const DesktopCalendarGrid = memo(function DesktopCalendarGrid({
                 key={day.dateKey}
                 onClick={() => handleCellClick(day.dateKey)}
                 onDoubleClick={() => onCellDoubleClick(day.dateKey)}
-                className={`group relative flex min-h-0 cursor-pointer flex-col p-1.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.035] ${
+                className={`cal-cell group relative flex min-h-0 cursor-pointer flex-col p-1.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.035] ${
                   isLastColumn ? '' : 'border-r border-soft'
                 } ${isLastRow ? '' : 'border-b border-soft'} ${
                   day.isToday

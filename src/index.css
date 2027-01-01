@@ -139,6 +139,11 @@
   border-color: var(--border-soft);
 }
 
+/* 隔离每个日历格子的布局/样式重算，提升高频点击与悬停帧率 */
+.cal-cell {
+  contain: layout style;
+}
+
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
