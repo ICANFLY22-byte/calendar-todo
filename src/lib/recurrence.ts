@@ -20,7 +20,14 @@ function daysInMonth(year: number, monthIndex: number): number {
   return new Date(year, monthIndex + 1, 0).getDate();
 }
 
+const RANGE_DESC_CACHE = new Map<string, RangeDayDescriptor[]>();
+const MAX_RANGE_DESC_CACHE = 4;
+
 function buildRangeDescriptors(startDate: string, endDate: string): RangeDayDescriptor[] {
+  const cacheKey = `${startDate}|${endDate}`;
+  const cached = RANGE_DESC_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const start = parseDateKey(startDate);
   const result: RangeDayDescriptor[] = [];
   const monthMaxCache = new Map<number, number>();
@@ -47,6 +54,11 @@ function buildRangeDescriptors(startDate: string, endDate: string): RangeDayDesc
     cursor.setDate(cursor.getDate() + 1);
   }
 
+  if (RANGE_DESC_CACHE.size >= MAX_RANGE_DESC_CACHE) {
+    const oldestKey = RANGE_DESC_CACHE.keys().next().value;
+    if (oldestKey !== undefined) RANGE_DESC_CACHE.delete(oldestKey);
+  }
+  RANGE_DESC_CACHE.set(cacheKey, result);
   return result;
 }
 
@@ -129,8 +141,10 @@ export function expandTodosForRange(
       dayDescriptors = buildRangeDescriptors(startDate, endDate);
     }
 
-    const excludedSet = todo.excludedDates.length > 0 ? new Set(todo.excludedDates) : null;
-    const completedSet = todo.completedDates.length > 0 ? new Set(todo.completedDates) : null;
+    const excludedArr = todo.excludedDates;
+    const completedArr = todo.completedDates;
+    const excludedSet = excludedArr.length > 4 ? new Set(excludedArr) : null;
+    const completedSet = completedArr.length > 4 ? new Set(completedArr) : null;
     const anchor =
       todo.repeatType === 'weekly' || todo.repeatType === 'monthly'
         ? parseDateKey(todo.date)
@@ -143,7 +157,12 @@ export function expandTodosForRange(
       const desc = dayDescriptors[i];
       if (desc.dateKey < todo.date) continue;
       if (repeatEnd && desc.dateKey > repeatEnd) break;
-      if (excludedSet && excludedSet.has(desc.dateKey)) continue;
+      if (
+        excludedArr.length > 0 &&
+        (excludedSet ? excludedSet.has(desc.dateKey) : excludedArr.includes(desc.dateKey))
+      ) {
+        continue;
+      }
 
       let match = false;
       switch (todo.repeatType) {
@@ -162,11 +181,14 @@ export function expandTodosForRange(
       }
 
       if (match) {
+        const isDone =
+          completedArr.length > 0 &&
+          (completedSet ? completedSet.has(desc.dateKey) : completedArr.includes(desc.dateKey));
         instances.push({
           todo,
           instanceKey: `${todo.id}::${desc.dateKey}`,
           occurrenceDate: desc.dateKey,
-          completed: completedSet ? completedSet.has(desc.dateKey) : false,
+          completed: isDone,
           isRecurring: true,
         });
       }
@@ -191,12 +213,44 @@ export function expandTodosForRange(
   });
 }
 
+/**
+ * 零堆分配统计指定日期上未完成的待办数量（避免构建实例数组、Map 或排序）
+ */
+export function countPendingOnDate(todos: TodoItem[], targetDateKey: string): number {
+  let pending = 0;
+  for (let i = 0; i < todos.length; i++) {
+    const todo = todos[i];
+    if (todo.repeatType === 'none') {
+      if (
+        !todo.completed &&
+        todo.date === targetDateKey &&
+        (todo.excludedDates.length === 0 || !todo.excludedDates.includes(targetDateKey))
+      ) {
+        pending += 1;
+      }
+      continue;
+    }
+    if (matchesRecurrenceDate(todo, targetDateKey)) {
+      if (todo.completedDates.length === 0 || !todo.completedDates.includes(targetDateKey)) {
+        pending += 1;
+      }
+    }
+  }
+  return pending;
+}
+
+const REPEAT_SUMMARY_CACHE = new Map<string, string>();
+const MAX_REPEAT_SUMMARY_CACHE = 256;
+
 export function formatRepeatSummary(
   repeatType: RepeatType,
   anchorDateKey: string,
   repeatEndDate?: string | null
 ): string {
   if (repeatType === 'none') return '不重复';
+  const cacheKey = `${repeatType}|${anchorDateKey}|${repeatEndDate ?? ''}`;
+  const cached = REPEAT_SUMMARY_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
 
   const anchor = parseDateKey(anchorDateKey);
   let base = '重复';
@@ -215,7 +269,12 @@ export function formatRepeatSummary(
       break;
   }
 
-  return repeatEndDate ? `${base} · 截止 ${repeatEndDate}` : base;
+  const summary = repeatEndDate ? `${base} · 截止 ${repeatEndDate}` : base;
+  if (REPEAT_SUMMARY_CACHE.size >= MAX_REPEAT_SUMMARY_CACHE) {
+    REPEAT_SUMMARY_CACHE.clear();
+  }
+  REPEAT_SUMMARY_CACHE.set(cacheKey, summary);
+  return summary;
 }
 
 export function toggleOccurrenceCompleted(

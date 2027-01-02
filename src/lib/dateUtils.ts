@@ -98,10 +98,20 @@ export function formatMonthTitle(year: number, month: number): string {
   return `${year}年${month + 1}月`;
 }
 
+const DAY_HEADING_CACHE = new Map<string, string>();
+const MAX_DAY_HEADING_CACHE = 128;
+
 export function formatDayHeading(dateKey: string): string {
+  const cached = DAY_HEADING_CACHE.get(dateKey);
+  if (cached !== undefined) return cached;
   const date = parseDateKey(dateKey);
   const weekday = WEEKDAY_SHORT[date.getDay()];
-  return `${date.getMonth() + 1}月${date.getDate()}日 ${weekday}`;
+  const formatted = `${date.getMonth() + 1}月${date.getDate()}日 ${weekday}`;
+  if (DAY_HEADING_CACHE.size >= MAX_DAY_HEADING_CACHE) {
+    DAY_HEADING_CACHE.clear();
+  }
+  DAY_HEADING_CACHE.set(dateKey, formatted);
+  return formatted;
 }
 
 export function getMonthPrefix(year: number, month: number): string {

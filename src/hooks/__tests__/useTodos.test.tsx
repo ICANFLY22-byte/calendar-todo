@@ -312,4 +312,23 @@ describe('useTodos concurrency & cache isolation', () => {
     expect(latest?.todos.find((t) => t.id === recurring.id)?.excludedDates).toEqual(['2027-01-01']);
     expect(latest?.todos.find((t) => t.repeatType === 'none')?.date).toBe('2027-01-02');
   });
+
+  it('skips setTodos on no-op background refresh to avoid re-renders and GC churn', async () => {
+    const item = makeTodo({ title: '未变化任务' });
+    vi.mocked(repo.fetchAllTodos).mockResolvedValue([item]);
+
+    await act(async () => {
+      root.render(createElement(Harness, { userId: 'user-a' }));
+    });
+    const refBefore = latest!.todos;
+
+    vi.mocked(repo.fetchAllTodos).mockResolvedValue([{ ...item }]);
+    await act(async () => {
+      latest!.refresh();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(Object.is(latest!.todos, refBefore)).toBe(true);
+  });
 });

@@ -63,6 +63,8 @@ const LONG_PRESS_MS = 260;
 const LONG_PRESS_MOVE_SLOP = 8;
 const WEEK_NAV_DWELL_MS = 500;
 const PICK_DATE_ACTION = 'pick-date';
+const EMPTY_INSTANCES: CalendarTodoInstance[] = [];
+const EMPTY_DAYS: CalendarDay[] = [];
 
 const MOBILE_FILTER_CHIPS: readonly {
   value: 'all' | TodoPriority;
@@ -158,6 +160,8 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   const hoverPickDateRef = useRef(false);
   const weekNavHoverRef = useRef<'prev' | 'next' | null>(null);
   const weekNavTimerRef = useRef<number | null>(null);
+  const gestureListenersAttachedRef = useRef(false);
+  const detachGestureListenersRef = useRef<() => void>(() => {});
   const onMoveTodoRef = useRef(onMoveTodo);
   onMoveTodoRef.current = onMoveTodo;
 
@@ -171,6 +175,9 @@ export const MobileCalendarView = memo(function MobileCalendarView({
     if (pendingLongPressRef.current) {
       window.clearTimeout(pendingLongPressRef.current.timer);
       pendingLongPressRef.current = null;
+    }
+    if (!isDraggingRef.current) {
+      detachGestureListenersRef.current();
     }
   }, []);
 
@@ -270,9 +277,15 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
   const finishDrag = useCallback(
     (commit: boolean) => {
-      clearPendingLongPress();
+      if (pendingLongPressRef.current) {
+        window.clearTimeout(pendingLongPressRef.current.timer);
+        pendingLongPressRef.current = null;
+      }
       const active = activeDragRef.current;
-      if (!active) return;
+      if (!active) {
+        detachGestureListenersRef.current();
+        return;
+      }
 
       const targetDate = hoverDropDateRef.current;
       const openPicker = hoverPickDateRef.current;
@@ -282,6 +295,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
       hoverDropDateRef.current = null;
       hoverPickDateRef.current = false;
       clearWeekNavTimer();
+      detachGestureListenersRef.current();
       setHoverDropDate(null);
       setHoverPickDate(false);
       setTouchDrag(null);
@@ -300,12 +314,15 @@ export const MobileCalendarView = memo(function MobileCalendarView({
         onMoveTodoRef.current(active.instance, targetDate);
       }
     },
-    [clearPendingLongPress, clearWeekNavTimer]
+    [clearWeekNavTimer]
   );
 
   const startDragNow = useCallback(
     (instance: CalendarTodoInstance, pointerId: number, clientX: number, clientY: number) => {
-      clearPendingLongPress();
+      if (pendingLongPressRef.current) {
+        window.clearTimeout(pendingLongPressRef.current.timer);
+        pendingLongPressRef.current = null;
+      }
       isDraggingRef.current = true;
       suppressNextClickRef.current = true;
       activeDragRef.current = { instance, pointerId };
@@ -321,12 +338,28 @@ export const MobileCalendarView = memo(function MobileCalendarView({
         updateHoverTarget(clientX, clientY);
       });
     },
-    [clearPendingLongPress, vibrate, updateGhostPosition, updateHoverTarget]
+    [vibrate, updateGhostPosition, updateHoverTarget]
   );
 
-  // 全局事件监听：支持长按后锁定 Android WebView 滚动，并防止 pointer/touch 双重触发
-  useEffect(() => {
-    const handlePointerMove = (e: PointerEvent) => {
+  // 按需挂载全局手势监听器：平时 0 个常驻 non-passive touchmove，恢复 Android 120Hz 原生合成滚动与零闲置内存
+  const gestureHandlersRef = useRef<{
+    pointerMove: (e: PointerEvent) => void;
+    touchMove: (e: TouchEvent) => void;
+    pointerUp: (e: PointerEvent) => void;
+    pointerCancel: (e: PointerEvent) => void;
+    touchEnd: () => void;
+    touchCancel: () => void;
+  }>({
+    pointerMove: () => {},
+    touchMove: () => {},
+    pointerUp: () => {},
+    pointerCancel: () => {},
+    touchEnd: () => {},
+    touchCancel: () => {},
+  });
+
+  gestureHandlersRef.current = {
+    pointerMove: (e: PointerEvent) => {
       const pending = pendingLongPressRef.current;
       if (pending && e.pointerId === pending.pointerId) {
         pending.curX = e.clientX;
@@ -344,70 +377,104 @@ export const MobileCalendarView = memo(function MobileCalendarView({
         updateGhostPosition(e.clientX, e.clientY);
         updateHoverTarget(e.clientX, e.clientY);
       }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
+    },
+    touchMove: (e: TouchEvent) => {
       if (isDraggingRef.current) {
         e.preventDefault();
       }
-    };
-
-    const handlePointerUp = (e: PointerEvent) => {
+    },
+    pointerUp: (e: PointerEvent) => {
       if (pendingLongPressRef.current && e.pointerId === pendingLongPressRef.current.pointerId) {
         clearPendingLongPress();
       }
       if (activeDragRef.current && e.pointerId === activeDragRef.current.pointerId) {
         finishDrag(true);
       }
-    };
-
-    const handlePointerCancel = (e: PointerEvent) => {
+    },
+    pointerCancel: (e: PointerEvent) => {
       if (pendingLongPressRef.current && e.pointerId === pendingLongPressRef.current.pointerId) {
         clearPendingLongPress();
       }
       if (activeDragRef.current && e.pointerId === activeDragRef.current.pointerId) {
         finishDrag(false);
       }
-    };
-
-    const handleTouchEnd = () => {
+    },
+    touchEnd: () => {
       if (pendingLongPressRef.current) {
         clearPendingLongPress();
       }
       if (activeDragRef.current) {
         finishDrag(true);
       }
-    };
-
-    const handleTouchCancel = () => {
+    },
+    touchCancel: () => {
       if (pendingLongPressRef.current) {
         clearPendingLongPress();
       }
       if (activeDragRef.current) {
         finishDrag(false);
       }
+    },
+  };
+
+  const stableListenerWrappersRef = useRef<{
+    pointerMove: (e: PointerEvent) => void;
+    touchMove: (e: TouchEvent) => void;
+    pointerUp: (e: PointerEvent) => void;
+    pointerCancel: (e: PointerEvent) => void;
+    touchEnd: () => void;
+    touchCancel: () => void;
+  } | null>(null);
+
+  if (stableListenerWrappersRef.current === null) {
+    stableListenerWrappersRef.current = {
+      pointerMove: (e) => gestureHandlersRef.current.pointerMove(e),
+      touchMove: (e) => gestureHandlersRef.current.touchMove(e),
+      pointerUp: (e) => gestureHandlersRef.current.pointerUp(e),
+      pointerCancel: (e) => gestureHandlersRef.current.pointerCancel(e),
+      touchEnd: () => gestureHandlersRef.current.touchEnd(),
+      touchCancel: () => gestureHandlersRef.current.touchCancel(),
     };
+  }
 
-    window.addEventListener('pointermove', handlePointerMove, { passive: false });
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerCancel);
-    window.addEventListener('touchend', handleTouchEnd);
-    window.addEventListener('touchcancel', handleTouchCancel);
+  const detachGestureListeners = useCallback(() => {
+    if (!gestureListenersAttachedRef.current || !stableListenerWrappersRef.current) return;
+    const w = stableListenerWrappersRef.current;
+    gestureListenersAttachedRef.current = false;
+    window.removeEventListener('pointermove', w.pointerMove);
+    window.removeEventListener('touchmove', w.touchMove);
+    window.removeEventListener('pointerup', w.pointerUp);
+    window.removeEventListener('pointercancel', w.pointerCancel);
+    window.removeEventListener('touchend', w.touchEnd);
+    window.removeEventListener('touchcancel', w.touchCancel);
+  }, []);
+  detachGestureListenersRef.current = detachGestureListeners;
 
+  const attachGestureListeners = useCallback(() => {
+    if (gestureListenersAttachedRef.current || !stableListenerWrappersRef.current) return;
+    const w = stableListenerWrappersRef.current;
+    gestureListenersAttachedRef.current = true;
+    window.addEventListener('pointermove', w.pointerMove, { passive: false });
+    window.addEventListener('touchmove', w.touchMove, { passive: false });
+    window.addEventListener('pointerup', w.pointerUp);
+    window.addEventListener('pointercancel', w.pointerCancel);
+    window.addEventListener('touchend', w.touchEnd);
+    window.addEventListener('touchcancel', w.touchCancel);
+  }, []);
+
+  useEffect(() => {
     return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerCancel);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchCancel);
-      clearPendingLongPress();
+      if (pendingLongPressRef.current) {
+        window.clearTimeout(pendingLongPressRef.current.timer);
+        pendingLongPressRef.current = null;
+      }
       if (weekNavTimerRef.current !== null) {
         window.clearTimeout(weekNavTimerRef.current);
+        weekNavTimerRef.current = null;
       }
+      detachGestureListeners();
     };
-  }, [clearPendingLongPress, updateGhostPosition, updateHoverTarget, finishDrag]);
+  }, [detachGestureListeners]);
 
   const handleCardPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -417,8 +484,12 @@ export const MobileCalendarView = memo(function MobileCalendarView({
     if ((e.target as HTMLElement).closest('button')) return;
 
     suppressNextClickRef.current = false;
-    clearPendingLongPress();
+    if (pendingLongPressRef.current) {
+      window.clearTimeout(pendingLongPressRef.current.timer);
+      pendingLongPressRef.current = null;
+    }
 
+    attachGestureListeners();
     const startX = e.clientX;
     const startY = e.clientY;
     const pointerId = e.pointerId;
@@ -454,6 +525,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
     e.preventDefault();
+    attachGestureListeners();
     startDragNow(instance, e.pointerId, e.clientX, e.clientY);
   };
 
@@ -486,7 +558,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
   // 自选日期弹窗网格
   const pickDateGrid = useMemo(() => {
-    if (!pickDateModal) return [];
+    if (!pickDateModal) return EMPTY_DAYS;
     return getMonthGridDays(pickDateModal.viewYear, pickDateModal.viewMonth, todayKey);
   }, [pickDateModal, todayKey]);
 
@@ -595,7 +667,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
             <div className="grid grid-cols-7 gap-0.5">
               {weekDays.map((day, idx) => {
-                const items = weekInstancesByDate.get(day.dateKey) ?? [];
+                const items = weekInstancesByDate.get(day.dateKey) ?? EMPTY_INSTANCES;
                 const isSelected = day.dateKey === selectedDate;
                 const isDropHover =
                   touchDrag !== null &&
@@ -893,7 +965,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               }}
             >
               {days.map((day, index) => {
-                const items = instancesByDate.get(day.dateKey) ?? [];
+                const items = instancesByDate.get(day.dateKey) ?? EMPTY_INSTANCES;
                 const preview = items.slice(0, 2);
                 const overflow = items.length - preview.length;
                 const isSelected = day.dateKey === selectedDate;

@@ -11,7 +11,7 @@ import {
   getWeekStripDays,
   parseDateKey,
 } from './lib/dateUtils';
-import { expandTodosForRange } from './lib/recurrence';
+import { countPendingOnDate, expandTodosForRange } from './lib/recurrence';
 import {
   applyPwaUpdate,
   dismissPwaUpdateBanner,
@@ -23,26 +23,57 @@ import { useTodos } from './hooks/useTodos';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useIsDesktopLg, useIsMobile } from './hooks/useIsMobile';
 import { TopBar } from './components/TopBar';
-import { CalendarToolbar } from './components/CalendarToolbar';
-import { DesktopSidebar } from './components/DesktopSidebar';
-import { DesktopCalendarGrid } from './components/DesktopCalendarGrid';
-import { MobileCalendarView } from './components/MobileCalendarView';
-import { TodoModal } from './components/TodoModal';
-import { DayDetailModal } from './components/DayDetailModal';
-import { AuthScreen } from './components/AuthScreen';
 
-// 设置与更新弹窗低频使用，懒加载 + 空闲预加载，首屏更轻、打开同样零等待
-const loadCloudSettingsModal = () =>
-  import('./components/CloudSettingsModal').then((m) => ({ default: m.CloudSettingsModal }));
-const loadUpdateModal = () =>
-  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }));
+// 按平台与交互按需懒加载：手机端零下载桌面端组件、已登录零解析登录页、关闭弹窗即销毁释放内存
+const CalendarToolbar = lazy(() =>
+  import('./components/CalendarToolbar').then((m) => ({ default: m.CalendarToolbar }))
+);
+const DesktopSidebar = lazy(() =>
+  import('./components/DesktopSidebar').then((m) => ({ default: m.DesktopSidebar }))
+);
+const DesktopCalendarGrid = lazy(() =>
+  import('./components/DesktopCalendarGrid').then((m) => ({ default: m.DesktopCalendarGrid }))
+);
+const MobileCalendarView = lazy(() =>
+  import('./components/MobileCalendarView').then((m) => ({ default: m.MobileCalendarView }))
+);
+const TodoModal = lazy(() =>
+  import('./components/TodoModal').then((m) => ({ default: m.TodoModal }))
+);
+const DayDetailModal = lazy(() =>
+  import('./components/DayDetailModal').then((m) => ({ default: m.DayDetailModal }))
+);
+const AuthScreen = lazy(() =>
+  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const CloudSettingsModal = lazy(() =>
+  import('./components/CloudSettingsModal').then((m) => ({ default: m.CloudSettingsModal }))
+);
+const UpdateModal = lazy(() =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
 
-const CloudSettingsModal = lazy(loadCloudSettingsModal);
-const UpdateModal = lazy(loadUpdateModal);
+const EMPTY_INSTANCES: CalendarTodoInstance[] = [];
+const EMPTY_INSTANCE_MAP = new Map<string, CalendarTodoInstance[]>();
 
 interface ToastState {
   type: 'ok' | 'err';
   text: string;
+}
+
+interface TodoModalState {
+  open: boolean;
+  mode: 'create' | 'edit';
+  dateKey: string;
+  todoId: string | null;
+  occurrenceDate: string | null;
+  fallbackInstance: CalendarTodoInstance | null;
+}
+
+function getMsUntilNextMidnight(): number {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+  return Math.max(1000, next.getTime() - now.getTime());
 }
 
 export default function App() {
@@ -55,27 +86,26 @@ export default function App() {
 
   useEffect(() => subscribePwaNeedRefresh(setPwaNeedRefresh), []);
 
-  // 空闲时预热低频弹窗 chunk，点击设置/升级按钮 0ms 弹出
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadCloudSettingsModal();
-      void loadUpdateModal();
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  // 响应跨零点日期变化，保证长开窗口始终高亮真实「今天」
+  // 精确跨零点单次定时器，替代每分钟轮询的 setInterval
   const [todayKey, setTodayKey] = useState<string>(() => getTodayKey());
   useEffect(() => {
+    let midnightTimer: number | null = null;
     const syncToday = () => {
       const current = getTodayKey();
       setTodayKey((prev) => (prev === current ? prev : current));
     };
-    const timer = window.setInterval(syncToday, 60 * 1000);
+    const scheduleMidnight = () => {
+      if (midnightTimer !== null) window.clearTimeout(midnightTimer);
+      midnightTimer = window.setTimeout(() => {
+        syncToday();
+        scheduleMidnight();
+      }, getMsUntilNextMidnight());
+    };
+    scheduleMidnight();
     window.addEventListener('focus', syncToday);
     document.addEventListener('visibilitychange', syncToday);
     return () => {
-      window.clearInterval(timer);
+      if (midnightTimer !== null) window.clearTimeout(midnightTimer);
       window.removeEventListener('focus', syncToday);
       document.removeEventListener('visibilitychange', syncToday);
     };
@@ -86,17 +116,13 @@ export default function App() {
     return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileActiveTab, setMobileActiveTab] = useState<'today' | 'month'>('today');
 
-  const [todoModal, setTodoModal] = useState<{
-    open: boolean;
-    mode: 'create' | 'edit';
-    dateKey: string;
-    todoId: string | null;
-    occurrenceDate: string | null;
-    fallbackInstance: CalendarTodoInstance | null;
-  }>({
+  const [todoModal, setTodoModal] = useState<TodoModalState>({
     open: false,
     mode: 'create',
     dateKey: todayKey,
@@ -164,29 +190,32 @@ export default function App() {
     return map;
   }, [priorityFilter, todosState.instancesByDate, visibleInstances]);
 
-  // 从全量内存待办直接展开选中日、今日待办及移动端周历条，翻月绝不丢失数据（修复 B1 / B3）
+  // 优先复用当前月历视口 Map，避免重复展开与重复分配数组/Map
   const selectedItems = useMemo(() => {
+    if (selectedDate >= startDate && selectedDate <= endDate) {
+      return visibleInstancesByDate.get(selectedDate) ?? EMPTY_INSTANCES;
+    }
     const list = expandTodosForRange(todosState.todos, selectedDate, selectedDate);
     return priorityFilter === 'all'
       ? list
       : list.filter((item) => item.todo.priority === priorityFilter);
-  }, [todosState.todos, selectedDate, priorityFilter]);
+  }, [selectedDate, startDate, endDate, visibleInstancesByDate, todosState.todos, priorityFilter]);
 
+  // 零分配统计今日待办数量
   const todayPending = useMemo(
-    () =>
-      expandTodosForRange(todosState.todos, todayKey, todayKey).filter((item) => !item.completed)
-        .length,
+    () => countPendingOnDate(todosState.todos, todayKey),
     [todosState.todos, todayKey]
   );
 
   const mobileWeekInstancesByDate = useMemo(() => {
-    if (!isMobile) return new Map<string, CalendarTodoInstance[]>();
+    if (!isMobile) return EMPTY_INSTANCE_MAP;
     const week = getWeekStripDays(selectedDate, todayKey);
-    const raw = expandTodosForRange(
-      todosState.todos,
-      week[0].dateKey,
-      week[week.length - 1].dateKey
-    );
+    const weekStart = week[0].dateKey;
+    const weekEnd = week[week.length - 1].dateKey;
+    if (weekStart >= startDate && weekEnd <= endDate) {
+      return visibleInstancesByDate;
+    }
+    const raw = expandTodosForRange(todosState.todos, weekStart, weekEnd);
     const filtered =
       priorityFilter === 'all' ? raw : raw.filter((item) => item.todo.priority === priorityFilter);
     const map = new Map<string, CalendarTodoInstance[]>();
@@ -199,7 +228,16 @@ export default function App() {
       }
     }
     return map;
-  }, [isMobile, todosState.todos, selectedDate, todayKey, priorityFilter]);
+  }, [
+    isMobile,
+    selectedDate,
+    todayKey,
+    startDate,
+    endDate,
+    visibleInstancesByDate,
+    todosState.todos,
+    priorityFilter,
+  ]);
 
   const liveTodoModalInstance = useMemo<CalendarTodoInstance | null>(() => {
     if (!todoModal.open || todoModal.mode !== 'edit' || !todoModal.todoId) return null;
@@ -287,9 +325,10 @@ export default function App() {
     });
   }, []);
 
+  // 读取 ref 保持引用稳定，避免每次点击日期都让 TopBar 重渲染
   const handleOpenAddSelected = useCallback(() => {
-    openCreateModal(selectedDate);
-  }, [openCreateModal, selectedDate]);
+    openCreateModal(selectedDateRef.current);
+  }, [openCreateModal]);
 
   const openEditModal = useCallback((instance: CalendarTodoInstance) => {
     setSelectedDate(instance.occurrenceDate);
@@ -342,9 +381,21 @@ export default function App() {
     setDayDetailDate(dateKey);
   }, []);
 
-  const handleCloseTodoModal = useCallback(() => {
-    setTodoModal((prev) => ({ ...prev, open: false }));
+  const handleCloseDayDetail = useCallback(() => {
+    setDayDetailDate(null);
   }, []);
+
+  // 关闭弹窗时彻底清空对象引用，防止已删/已改待办被常驻闭包持有
+  const handleCloseTodoModal = useCallback(() => {
+    setTodoModal({
+      open: false,
+      mode: 'create',
+      dateKey: todayKey,
+      todoId: null,
+      occurrenceDate: null,
+      fallbackInstance: null,
+    });
+  }, [todayKey]);
 
   const handleCheckUpdateManual = useCallback(() => {
     void appUpdate.checkForUpdates({ manual: true });
@@ -366,7 +417,11 @@ export default function App() {
     [todosState.moveTodoInstance]
   );
 
-  // Android 返回键优先逐层关闭弹窗或切回当日视图，而非直接退出应用（修复 C7）
+  const handleApplyPwa = useCallback(() => {
+    void applyPwaUpdate();
+  }, []);
+
+  // Android 返回键优先逐层关闭弹窗或切回当日视图，而非直接退出应用
   const backStateRef = useRef({
     updateModalOpen: false,
     forceUpdate: false,
@@ -430,7 +485,6 @@ export default function App() {
 
   const effectiveDesktopSidebarOpen = sidebarOpen && isDesktopLg;
 
-  // PC 端快捷操作：N 新建 / T 回到今天 / [ 上月 / ] 下月
   const anyModalOpen =
     todoModal.open || dayDetailDate !== null || settingsOpen || appUpdate.modalOpen;
   useEffect(() => {
@@ -451,7 +505,7 @@ export default function App() {
       const key = e.key.toLowerCase();
       if (key === 'n') {
         e.preventDefault();
-        openCreateModal(selectedDate);
+        openCreateModal(selectedDateRef.current);
       } else if (key === 't') {
         e.preventDefault();
         handleGoToday();
@@ -465,17 +519,8 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    todosEnabled,
-    anyModalOpen,
-    selectedDate,
-    openCreateModal,
-    handleGoToday,
-    handlePrevMonth,
-    handleNextMonth,
-  ]);
+  }, [todosEnabled, anyModalOpen, openCreateModal, handleGoToday, handlePrevMonth, handleNextMonth]);
 
-  // 云端配置已启用且正在校验登录态
   if (auth.isCloudActive && auth.loading) {
     return (
       <div className="app-canvas flex h-full w-full items-center justify-center">
@@ -487,19 +532,18 @@ export default function App() {
     );
   }
 
-  // 云端配置已启用且既无已登录态也无本地用户快照：显示个人登录页
   if (auth.isCloudActive && !activeUserId) {
     return (
       <>
-        <AuthScreen
-          isDark={isDark}
-          onToggleTheme={toggleTheme}
-          onSignIn={auth.signIn}
-          onSignUp={auth.signUp}
-          onOpenSettings={handleOpenSettings}
-          onUseLocalPreview={auth.enterLocalPreview}
-        />
-        <Suspense fallback={null}>
+        <Suspense fallback={<div className="app-canvas h-full w-full" />}>
+          <AuthScreen
+            isDark={isDark}
+            onToggleTheme={toggleTheme}
+            onSignIn={auth.signIn}
+            onSignUp={auth.signUp}
+            onOpenSettings={handleOpenSettings}
+            onUseLocalPreview={auth.enterLocalPreview}
+          />
           {settingsOpen && (
             <CloudSettingsModal
               open={settingsOpen}
@@ -511,7 +555,7 @@ export default function App() {
               checkingUpdate={appUpdate.checking}
               updateMessage={appUpdate.checkMessage}
               pwaNeedRefresh={pwaNeedRefresh}
-              onApplyPwaUpdate={() => void applyPwaUpdate()}
+              onApplyPwaUpdate={handleApplyPwa}
               onCheckUpdate={handleCheckUpdateManual}
               onOpenUpdate={appUpdate.openUpdateModal}
               onClose={handleCloseSettings}
@@ -543,11 +587,7 @@ export default function App() {
         userEmail={activeEmail}
         skin={skin}
         sidebarOpen={sidebarOpen}
-        hasUpdate={
-          appUpdate.isNativeAndroid
-            ? Boolean(appUpdate.availableUpdate)
-            : pwaNeedRefresh
-        }
+        hasUpdate={appUpdate.isNativeAndroid ? Boolean(appUpdate.availableUpdate) : pwaNeedRefresh}
         isCloudSynced={Boolean(activeUserId)}
         onRefresh={todosState.refresh}
         onSelectSkin={setSkin}
@@ -556,123 +596,130 @@ export default function App() {
         onOpenSettings={handleOpenSettings}
       />
 
-      {/* 按设备断点精准按需挂载桌面端或移动端视图，手机端 DOM 节点减少 ~65% */}
       {isMobile ? (
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <MobileCalendarView
-            days={gridDays}
-            year={view.year}
-            month={view.month}
-            todayKey={todayKey}
-            selectedDate={selectedDate}
-            selectedItems={selectedItems}
-            weekInstancesByDate={mobileWeekInstancesByDate}
-            activeTab={mobileActiveTab}
-            onTabChange={setMobileActiveTab}
-            monthTotal={monthTotal}
-            monthCompleted={monthCompleted}
-            priorityFilter={priorityFilter}
-            instancesByDate={visibleInstancesByDate}
-            onSelectDate={handleSelectDate}
-            onPriorityFilterChange={setPriorityFilter}
-            onPrevMonth={handlePrevMonth}
-            onNextMonth={handleNextMonth}
-            onGoToday={handleGoToday}
-            onQuickAdd={handleQuickAdd}
-            onOpenCreateModal={openCreateModal}
-            onEditTodo={openEditModal}
-            onToggleTodo={handleToggleTodo}
-            onMoveTodo={handleMoveTodo}
-          />
-        </main>
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {effectiveDesktopSidebarOpen && (
-            <DesktopSidebar
+          <Suspense fallback={null}>
+            <MobileCalendarView
+              days={gridDays}
+              year={view.year}
+              month={view.month}
               todayKey={todayKey}
               selectedDate={selectedDate}
+              selectedItems={selectedItems}
+              weekInstancesByDate={mobileWeekInstancesByDate}
+              activeTab={mobileActiveTab}
+              onTabChange={setMobileActiveTab}
               monthTotal={monthTotal}
               monthCompleted={monthCompleted}
-              todayPending={todayPending}
-              highPriorityPending={highPriorityPending}
-              recurringCount={recurringCount}
-              selectedItems={selectedItems}
               priorityFilter={priorityFilter}
-              draggingInstance={draggingInstance}
-              onDragStartTodo={handleDragStartTodo}
-              onDragEndTodo={handleDragEndTodo}
-              onJumpToday={handleGoToday}
-              onToggleHighFilter={handleToggleHighFilter}
+              instancesByDate={visibleInstancesByDate}
+              onSelectDate={handleSelectDate}
+              onPriorityFilterChange={setPriorityFilter}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onGoToday={handleGoToday}
               onQuickAdd={handleQuickAdd}
               onOpenCreateModal={openCreateModal}
               onEditTodo={openEditModal}
               onToggleTodo={handleToggleTodo}
+              onMoveTodo={handleMoveTodo}
             />
-          )}
-
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <CalendarToolbar
-              year={view.year}
-              month={view.month}
-              monthTotal={monthTotal}
-              monthCompleted={monthCompleted}
-              priorityFilter={priorityFilter}
-              onPriorityFilterChange={setPriorityFilter}
-              isCloudSynced={Boolean(activeUserId)}
-              isDraggingTodo={Boolean(draggingInstance)}
-              onPrevMonth={handlePrevMonth}
-              onNextMonth={handleNextMonth}
-              onGoToday={handleGoToday}
-              onRefresh={todosState.refresh}
-            />
-
-            <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-              <DesktopCalendarGrid
-                days={gridDays}
+          </Suspense>
+        </main>
+      ) : (
+        <Suspense fallback={null}>
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {effectiveDesktopSidebarOpen && (
+              <DesktopSidebar
+                todayKey={todayKey}
                 selectedDate={selectedDate}
-                sidebarOpen={effectiveDesktopSidebarOpen}
-                instancesByDate={visibleInstancesByDate}
+                monthTotal={monthTotal}
+                monthCompleted={monthCompleted}
+                todayPending={todayPending}
+                highPriorityPending={highPriorityPending}
+                recurringCount={recurringCount}
+                selectedItems={selectedItems}
+                priorityFilter={priorityFilter}
                 draggingInstance={draggingInstance}
                 onDragStartTodo={handleDragStartTodo}
                 onDragEndTodo={handleDragEndTodo}
-                onMoveTodo={handleMoveTodo}
-                onSelectDate={handleSelectDateNoSwitch}
-                onCellDoubleClick={openCreateModal}
+                onJumpToday={handleGoToday}
+                onToggleHighFilter={handleToggleHighFilter}
+                onQuickAdd={handleQuickAdd}
+                onOpenCreateModal={openCreateModal}
                 onEditTodo={openEditModal}
                 onToggleTodo={handleToggleTodo}
-                onOpenDayDetail={handleOpenDayDetail}
               />
-            </main>
+            )}
+
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <CalendarToolbar
+                year={view.year}
+                month={view.month}
+                monthTotal={monthTotal}
+                monthCompleted={monthCompleted}
+                priorityFilter={priorityFilter}
+                onPriorityFilterChange={setPriorityFilter}
+                isCloudSynced={Boolean(activeUserId)}
+                isDraggingTodo={Boolean(draggingInstance)}
+                onPrevMonth={handlePrevMonth}
+                onNextMonth={handleNextMonth}
+                onGoToday={handleGoToday}
+                onRefresh={todosState.refresh}
+              />
+
+              <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                <DesktopCalendarGrid
+                  days={gridDays}
+                  selectedDate={selectedDate}
+                  sidebarOpen={effectiveDesktopSidebarOpen}
+                  instancesByDate={visibleInstancesByDate}
+                  draggingInstance={draggingInstance}
+                  onDragStartTodo={handleDragStartTodo}
+                  onDragEndTodo={handleDragEndTodo}
+                  onMoveTodo={handleMoveTodo}
+                  onSelectDate={handleSelectDateNoSwitch}
+                  onCellDoubleClick={openCreateModal}
+                  onEditTodo={openEditModal}
+                  onToggleTodo={handleToggleTodo}
+                  onOpenDayDetail={handleOpenDayDetail}
+                />
+              </main>
+            </div>
           </div>
-        </div>
+        </Suspense>
       )}
 
-      <TodoModal
-        open={todoModal.open}
-        mode={todoModal.mode}
-        initialDate={todoModal.dateKey}
-        instance={liveTodoModalInstance}
-        onClose={handleCloseTodoModal}
-        onCreate={todosState.addTodo}
-        onUpdate={todosState.editTodo}
-        onDelete={todosState.removeTodo}
-        onExcludeOccurrence={todosState.excludeTodoOccurrence}
-      />
-
-      <DayDetailModal
-        open={dayDetailDate !== null}
-        dateKey={dayDetailDate ?? selectedDate}
-        items={dayDetailDate ? (visibleInstancesByDate.get(dayDetailDate) ?? []) : []}
-        onClose={() => setDayDetailDate(null)}
-        onQuickAdd={handleQuickAdd}
-        onEditTodo={(instance) => {
-          setDayDetailDate(null);
-          openEditModal(instance);
-        }}
-        onToggleTodo={handleToggleTodo}
-      />
-
       <Suspense fallback={null}>
+        {todoModal.open && (
+          <TodoModal
+            open={todoModal.open}
+            mode={todoModal.mode}
+            initialDate={todoModal.dateKey}
+            instance={liveTodoModalInstance}
+            onClose={handleCloseTodoModal}
+            onCreate={todosState.addTodo}
+            onUpdate={todosState.editTodo}
+            onDelete={todosState.removeTodo}
+            onExcludeOccurrence={todosState.excludeTodoOccurrence}
+          />
+        )}
+
+        {dayDetailDate !== null && (
+          <DayDetailModal
+            open={dayDetailDate !== null}
+            dateKey={dayDetailDate}
+            items={visibleInstancesByDate.get(dayDetailDate) ?? EMPTY_INSTANCES}
+            onClose={handleCloseDayDetail}
+            onQuickAdd={handleQuickAdd}
+            onEditTodo={(instance) => {
+              setDayDetailDate(null);
+              openEditModal(instance);
+            }}
+            onToggleTodo={handleToggleTodo}
+          />
+        )}
+
         {settingsOpen && (
           <CloudSettingsModal
             open={settingsOpen}
@@ -684,7 +731,7 @@ export default function App() {
             checkingUpdate={appUpdate.checking}
             updateMessage={appUpdate.checkMessage}
             pwaNeedRefresh={pwaNeedRefresh}
-            onApplyPwaUpdate={() => void applyPwaUpdate()}
+            onApplyPwaUpdate={handleApplyPwa}
             onCheckUpdate={handleCheckUpdateManual}
             onOpenUpdate={appUpdate.openUpdateModal}
             onClose={handleCloseSettings}
@@ -719,7 +766,7 @@ export default function App() {
             </span>
             <button
               type="button"
-              onClick={() => void applyPwaUpdate()}
+              onClick={handleApplyPwa}
               className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-emerald-500"
             >
               立即刷新

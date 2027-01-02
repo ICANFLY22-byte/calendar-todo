@@ -1,8 +1,8 @@
 {
-  "version": "1.10.1",
-  "versionCode": 14,
-  "releaseNotes": "1. 全面优化手机端拖拽体验：长按任务卡片任意位置（260ms）即可拖起，保留右侧加大版手柄即时拖拽，不再与返回手势冲突\n2. 新增拇指友好的底部快捷投放栏（明天 / 后天 / 下周一 / 自选日期）：松手即改期，拖到「选日期」弹出迷你月历点选任意日期\n3. 拖拽跟随浮层零闪烁、零列表抖动，顶部自带目标日期气泡反馈，并锁定底层滚动防止误滑",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.10.1.apk",
+  "version": "1.11.0",
+  "versionCode": 15,
+  "releaseNotes": "1. 深度内存与性能瘦身：修复 React 核心包打包拆分、按平台懒加载桌面/移动端与弹窗，移动端零下载桌面端代码\n2. 移动端滚动与常驻内存优化：全局拖拽手势改为按需挂卸（平时 0 个 non-passive 监听，恢复 120Hz 原生滚动），关闭弹窗即销毁释放引用\n3. 渲染与 GC 减负：桌面端日历格独立 memo 化、SWR 缓存写入防抖合批、静默刷新无变更零重绘、重复规则与日期格式化缓存、精确跨零点定时器",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.11.0.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }

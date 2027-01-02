@@ -37,11 +37,67 @@ export type TodoPatchInput = UpdateTodoInput | ((current: TodoItem) => UpdateTod
 
 const FOCUS_REFRESH_THROTTLE_MS = 10000;
 const REALTIME_CONNECT_DELAY_MS = 150;
+const SWR_WRITE_DEBOUNCE_MS = 450;
+const MAX_FAILED_CREATE_IDS = 64;
+
+function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 function sortTodos(items: TodoItem[]): TodoItem[] {
   return [...items].sort((a, b) =>
-    a.date === b.date ? a.createdAt.localeCompare(b.createdAt) : a.date.localeCompare(b.date)
+    a.date === b.date ? compareAscii(a.createdAt, b.createdAt) : compareAscii(a.date, b.date)
   );
+}
+
+function areStringArraysEqual(a: string[], b: string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function areTodoListsEqual(a: TodoItem[], b: TodoItem[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.updatedAt !== y.updatedAt ||
+      x.title !== y.title ||
+      x.date !== y.date ||
+      x.completed !== y.completed ||
+      x.color !== y.color ||
+      x.priority !== y.priority ||
+      x.note !== y.note ||
+      x.repeatType !== y.repeatType ||
+      x.repeatEndDate !== y.repeatEndDate ||
+      !areStringArraysEqual(x.completedDates, y.completedDates) ||
+      !areStringArraysEqual(x.excludedDates, y.excludedDates)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function replaceTodoPreservingOrder(prev: TodoItem[], nextItem: TodoItem): TodoItem[] {
+  let orderChanged = false;
+  let found = false;
+  const mapped = prev.map((t) => {
+    if (t.id !== nextItem.id) return t;
+    found = true;
+    if (t.date !== nextItem.date || t.createdAt !== nextItem.createdAt) {
+      orderChanged = true;
+    }
+    return nextItem;
+  });
+  if (!found) return sortTodos([...prev, nextItem]);
+  return orderChanged ? sortTodos(mapped) : mapped;
 }
 
 function getErrorCode(err: unknown): string | undefined {
@@ -155,18 +211,46 @@ export function useTodos({
     return sortTodos(Array.from(map.values()));
   }, []);
 
-  // 将 SWR 缓存持久化移出 React 状态更新器，严格校验归属账号且过滤未落库记录
+  // 将 SWR 缓存持久化防抖合批，并在页面隐藏/退出前立即落盘，大幅降低高频操作 GC 与 I/O
+  const swrDirtyRef = useRef(false);
+  const flushSwrCache = useCallback(() => {
+    if (!swrDirtyRef.current || !enabled || !userId || hydratedUserIdRef.current !== userId) {
+      return;
+    }
+    swrDirtyRef.current = false;
+    const currentTodos = todosRef.current;
+    const pendingCreates = pendingCreateIdsRef.current;
+    const persistable =
+      pendingCreates.size === 0
+        ? currentTodos
+        : currentTodos.filter((item) => !pendingCreates.has(item.id) && !item.id.startsWith('temp-'));
+    writeCachedCloudTodos(userId, persistable);
+  }, [enabled, userId]);
+
   useEffect(() => {
     if (!enabled || !userId || hydratedUserIdRef.current !== userId) return;
+    swrDirtyRef.current = true;
     const timer = window.setTimeout(() => {
-      if (hydratedUserIdRef.current !== userId) return;
-      const persistable = todos.filter(
-        (item) => !pendingCreateIdsRef.current.has(item.id) && !item.id.startsWith('temp-')
-      );
-      writeCachedCloudTodos(userId, persistable);
-    }, 0);
+      flushSwrCache();
+    }, SWR_WRITE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [todos, userId, enabled]);
+  }, [todos, userId, enabled, flushSwrCache]);
+
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    const handleVisibilityHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSwrCache();
+      }
+    };
+    window.addEventListener('pagehide', flushSwrCache);
+    document.addEventListener('visibilitychange', handleVisibilityHide);
+    return () => {
+      flushSwrCache();
+      window.removeEventListener('pagehide', flushSwrCache);
+      document.removeEventListener('visibilitychange', handleVisibilityHide);
+    };
+  }, [enabled, userId, flushSwrCache]);
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -213,7 +297,13 @@ export function useTodos({
         const items = await fetchAllTodos(userId);
         if (reqId !== requestIdRef.current || capturedScope !== scopeVersionRef.current) return;
         hydratedUserIdRef.current = userId ?? null;
-        setTodosImmediate((prev) => mergeWithInFlight(items, prev));
+        if (failedCreateIdsRef.current.size > 0) {
+          failedCreateIdsRef.current.clear();
+        }
+        const merged = mergeWithInFlight(items, todosRef.current);
+        if (!areTodoListsEqual(todosRef.current, merged)) {
+          setTodosImmediate(merged);
+        }
         setSyncStatus(userId ? (totalInFlightRef.current > 0 ? 'syncing' : 'synced') : 'local');
       } catch (err) {
         if (reqId !== requestIdRef.current || capturedScope !== scopeVersionRef.current) return;
@@ -263,11 +353,7 @@ export function useTodos({
             ) {
               return;
             }
-            setTodosImmediate((prev) =>
-              prev.some((t) => t.id === item.id)
-                ? sortTodos(prev.map((t) => (t.id === item.id ? item : t)))
-                : sortTodos([...prev, item])
-            );
+            setTodosImmediate((prev) => replaceTodoPreservingOrder(prev, item));
           } else if (event.eventType === 'DELETE' && event.oldId) {
             const oldId = event.oldId;
             if ((inFlightCountByIdRef.current.get(oldId) ?? 0) > 0) {
@@ -393,6 +479,10 @@ export function useTodos({
           return created;
         } catch (err) {
           pendingCreateIdsRef.current.delete(id);
+          if (failedCreateIdsRef.current.size >= MAX_FAILED_CREATE_IDS) {
+            const oldest = failedCreateIdsRef.current.values().next().value;
+            if (oldest !== undefined) failedCreateIdsRef.current.delete(oldest);
+          }
           failedCreateIdsRef.current.add(id);
           if (capturedScope !== scopeVersionRef.current) throw err;
 
@@ -437,7 +527,7 @@ export function useTodos({
                 : previousItem.repeatEndDate,
           updatedAt: new Date().toISOString(),
         };
-        setTodosImmediate((prev) => sortTodos(prev.map((t) => (t.id === id ? nextItem : t))));
+        setTodosImmediate((prev) => replaceTodoPreservingOrder(prev, nextItem));
       }
       if (userId) setSyncStatus('syncing');
 
@@ -458,11 +548,9 @@ export function useTodos({
             (inFlightCountByIdRef.current.get(id) ?? 0) <= 1
           ) {
             setTodosImmediate((prev) =>
-              sortTodos(
-                prev.some((t) => t.id === updated.id)
-                  ? prev.map((t) => (t.id === updated.id ? updated : t))
-                  : [...prev.filter((t) => t.id !== id), updated]
-              )
+              prev.some((t) => t.id === updated.id)
+                ? replaceTodoPreservingOrder(prev, updated)
+                : sortTodos([...prev.filter((t) => t.id !== id), updated])
             );
           }
           setSyncStatus(userId ? (totalInFlightRef.current <= 1 ? 'synced' : 'syncing') : 'local');

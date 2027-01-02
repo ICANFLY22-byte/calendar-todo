@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TodoItem } from '../../types/todo';
 import {
+  countPendingOnDate,
   excludeOccurrenceDate,
   expandTodosForRange,
   formatRepeatSummary,
@@ -166,5 +167,35 @@ describe('recurrence engine', () => {
     expect(expanded.length).toBe(31);
     expect(expanded[0].occurrenceDate).toBe('2027-03-01');
     expect(expanded[expanded.length - 1].occurrenceDate).toBe('2027-03-31');
+  });
+
+  it('counts pending tasks on a date accurately without expanding full range arrays', () => {
+    const items: TodoItem[] = [
+      makeTodo({ id: 's1', date: '2027-01-05', completed: false }),
+      makeTodo({ id: 's2', date: '2027-01-05', completed: true }),
+      makeTodo({ id: 's3', date: '2027-01-06', completed: false }),
+      makeTodo({
+        id: 'r1',
+        date: '2027-01-01',
+        repeatType: 'daily',
+        completedDates: [],
+        excludedDates: [],
+      }),
+      makeTodo({
+        id: 'r2',
+        date: '2027-01-01',
+        repeatType: 'daily',
+        completedDates: ['2027-01-05'],
+      }),
+      makeTodo({
+        id: 'r3',
+        date: '2027-01-01',
+        repeatType: 'daily',
+        excludedDates: ['2027-01-05'],
+      }),
+    ];
+    expect(countPendingOnDate(items, '2027-01-05')).toBe(2);
+    expect(formatRepeatSummary('daily', '2027-01-01')).toBe('每天');
+    expect(formatRepeatSummary('daily', '2027-01-01')).toBe('每天');
   });
 });
