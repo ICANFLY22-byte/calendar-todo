@@ -1,0 +1,8 @@
+{
+  "version": "1.13.0",
+  "versionCode": 17,
+  "releaseNotes": "1. 新增任务「时间段与提醒」功能：支持自由选择开始/结束时间段（含全天/上午/下午/晚上/近1小时快捷预设及 +30分/+1小时/+2小时 时长按钮），并在当日计划中按时间顺序自动排列\n2. 新增跨平台通知提醒：支持准点/提前5分/15分/30分/1小时提醒，Android 端通过原生系统闹钟支持后台与锁屏提醒，PC 网页/PWA 支持系统通知与应用内横幅提醒（含测试通知）\n3. 新增当前时段「进行中」状态脉冲标签，云端多端实时同步时间段与提醒设置",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.13.0.apk",
+  "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
+  "forceUpdate": false
+}
