@@ -20,6 +20,7 @@ import {
 import { useTheme } from './hooks/useTheme';
 import { useAuth } from './hooks/useAuth';
 import { useTodos } from './hooks/useTodos';
+import { useIncomeGoal } from './hooks/useIncomeGoal';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useIsDesktopLg, useIsMobile } from './hooks/useIsMobile';
 import { TopBar } from './components/TopBar';
@@ -51,6 +52,9 @@ const CloudSettingsModal = lazy(() =>
 );
 const UpdateModal = lazy(() =>
   import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+const IncomeGoalPanel = lazy(() =>
+  import('./components/IncomeGoalPanel').then((m) => ({ default: m.IncomeGoalPanel }))
 );
 
 const EMPTY_INSTANCES: CalendarTodoInstance[] = [];
@@ -120,7 +124,8 @@ export default function App() {
   selectedDateRef.current = selectedDate;
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileActiveTab, setMobileActiveTab] = useState<'today' | 'month'>('today');
+  const [activeSection, setActiveSection] = useState<'calendar' | 'goal'>('calendar');
+  const [mobileActiveTab, setMobileActiveTab] = useState<'today' | 'month' | 'goal'>('today');
 
   const [todoModal, setTodoModal] = useState<TodoModalState>({
     open: false,
@@ -170,6 +175,21 @@ export default function App() {
     onError: handleError,
     onSuccess: handleSuccess,
   });
+
+  const incomeState = useIncomeGoal({
+    userId: activeUserId,
+    todayKey,
+    enabled: todosEnabled,
+    onError: handleError,
+    onSuccess: handleSuccess,
+  });
+
+  const goalNetIncome = incomeState.summary ? incomeState.summary.netIncome : null;
+
+  const handleRefreshAll = useCallback(() => {
+    todosState.refresh();
+    incomeState.refresh();
+  }, [todosState.refresh, incomeState.refresh]);
 
   const visibleInstances = useMemo(() => {
     if (priorityFilter === 'all') return todosState.instances;
@@ -429,7 +449,7 @@ export default function App() {
     todoModalOpen: false,
     dayDetailOpen: false,
     isMobile: false,
-    mobileActiveTab: 'today' as 'today' | 'month',
+    mobileActiveTab: 'today' as 'today' | 'month' | 'goal',
   });
   backStateRef.current = {
     updateModalOpen: appUpdate.modalOpen,
@@ -464,7 +484,7 @@ export default function App() {
         setDayDetailDate(null);
         return;
       }
-      if (st.isMobile && st.mobileActiveTab === 'month') {
+      if (st.isMobile && st.mobileActiveTab !== 'today') {
         setMobileActiveTab('today');
         return;
       }
@@ -488,7 +508,7 @@ export default function App() {
   const anyModalOpen =
     todoModal.open || dayDetailDate !== null || settingsOpen || appUpdate.modalOpen;
   useEffect(() => {
-    if (!todosEnabled || anyModalOpen) return;
+    if (!todosEnabled || anyModalOpen || (!isMobile && activeSection === 'goal')) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -519,7 +539,16 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [todosEnabled, anyModalOpen, openCreateModal, handleGoToday, handlePrevMonth, handleNextMonth]);
+  }, [
+    todosEnabled,
+    anyModalOpen,
+    isMobile,
+    activeSection,
+    openCreateModal,
+    handleGoToday,
+    handlePrevMonth,
+    handleNextMonth,
+  ]);
 
   if (auth.isCloudActive && auth.loading) {
     return (
@@ -580,6 +609,23 @@ export default function App() {
     );
   }
 
+  const goalPanelNode = (
+    <IncomeGoalPanel
+      goal={incomeState.goal}
+      records={incomeState.records}
+      summary={incomeState.summary}
+      todayKey={todayKey}
+      loading={incomeState.loading}
+      isCloudSynced={Boolean(activeUserId)}
+      onRefresh={incomeState.refresh}
+      onSaveGoal={incomeState.saveGoal}
+      onClearGoal={incomeState.clearGoal}
+      onAddRecord={incomeState.addRecord}
+      onEditRecord={incomeState.editRecord}
+      onRemoveRecord={incomeState.removeRecord}
+    />
+  );
+
   return (
     <div className="app-canvas flex h-full w-full flex-col overflow-hidden">
       <TopBar
@@ -589,7 +635,10 @@ export default function App() {
         sidebarOpen={sidebarOpen}
         hasUpdate={appUpdate.isNativeAndroid ? Boolean(appUpdate.availableUpdate) : pwaNeedRefresh}
         isCloudSynced={Boolean(activeUserId)}
-        onRefresh={todosState.refresh}
+        activeSection={activeSection}
+        goalNetIncome={goalNetIncome}
+        onSectionChange={setActiveSection}
+        onRefresh={handleRefreshAll}
         onSelectSkin={setSkin}
         onToggleSidebar={handleToggleSidebar}
         onOpenAdd={handleOpenAddSelected}
@@ -609,6 +658,8 @@ export default function App() {
               weekInstancesByDate={mobileWeekInstancesByDate}
               activeTab={mobileActiveTab}
               onTabChange={setMobileActiveTab}
+              goalPanel={goalPanelNode}
+              goalNetIncome={goalNetIncome}
               monthTotal={monthTotal}
               monthCompleted={monthCompleted}
               priorityFilter={priorityFilter}
@@ -625,6 +676,10 @@ export default function App() {
               onMoveTodo={handleMoveTodo}
             />
           </Suspense>
+        </main>
+      ) : activeSection === 'goal' ? (
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Suspense fallback={null}>{goalPanelNode}</Suspense>
         </main>
       ) : (
         <Suspense fallback={null}>

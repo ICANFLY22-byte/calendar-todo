@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
   CalendarCheck2,
+  CalendarDays,
   Check,
   Cloud,
   CloudAlert,
@@ -11,8 +12,10 @@ import {
   Plus,
   RefreshCw,
   Settings2,
+  Target,
 } from 'lucide-react';
 import type { SyncStatus } from '../types/todo';
+import { formatCurrency, toCents } from '../lib/incomeGoal';
 import { THEME_SKIN_ORDER, THEME_SKINS, type ThemeSkin } from '../hooks/useTheme';
 
 interface TopBarProps {
@@ -22,6 +25,9 @@ interface TopBarProps {
   sidebarOpen: boolean;
   hasUpdate?: boolean;
   isCloudSynced?: boolean;
+  activeSection?: 'calendar' | 'goal';
+  goalNetIncome?: number | null;
+  onSectionChange?: (section: 'calendar' | 'goal') => void;
   onRefresh?: () => void;
   onSelectSkin: (skin: ThemeSkin) => void;
   onToggleSidebar: () => void;
@@ -64,6 +70,9 @@ export const TopBar = memo(function TopBar({
   sidebarOpen,
   hasUpdate = false,
   isCloudSynced = false,
+  activeSection = 'calendar',
+  goalNetIncome = null,
+  onSectionChange,
   onRefresh,
   onSelectSkin,
   onToggleSidebar,
@@ -118,7 +127,9 @@ export const TopBar = memo(function TopBar({
             onClick={onToggleSidebar}
             aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
             title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-            className={`hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors lg:inline-flex ${
+            className={`hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+              activeSection === 'calendar' ? 'lg:inline-flex' : ''
+            } ${
               sidebarOpen
                 ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
                 : 'border-transparent text-zinc-500 hover:bg-black/5 hover:text-zinc-900 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-slate-100'
@@ -147,6 +158,53 @@ export const TopBar = memo(function TopBar({
           </button>
         </div>
 
+        {/* 中部（桌面端）：日历 / 赚钱目标 分段切换 */}
+        {onSectionChange && (
+          <nav
+            aria-label="主功能切换"
+            className="surface-muted hidden shrink-0 items-center gap-0.5 rounded-xl border border-soft p-0.5 md:inline-flex"
+          >
+            <button
+              type="button"
+              onClick={() => onSectionChange('calendar')}
+              aria-current={activeSection === 'calendar' ? 'page' : undefined}
+              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold transition-all ${
+                activeSection === 'calendar'
+                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-white/[0.12] dark:text-white'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-slate-400 dark:hover:text-slate-100'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>日历</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSectionChange('goal')}
+              aria-current={activeSection === 'goal' ? 'page' : undefined}
+              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold transition-all ${
+                activeSection === 'goal'
+                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-white/[0.12] dark:text-white'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-slate-400 dark:hover:text-slate-100'
+              }`}
+            >
+              <Target className="h-3.5 w-3.5" />
+              <span>赚钱目标</span>
+              {goalNetIncome !== null && (
+                <span
+                  data-testid="topbar-goal-pill"
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                    toCents(goalNetIncome) < 0
+                      ? 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300'
+                      : 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300'
+                  }`}
+                >
+                  {formatCurrency(goalNetIncome, { showPlus: true, compact: true })}
+                </span>
+              )}
+            </button>
+          </nav>
+        )}
+
         {/* 右侧：新增 + 移动端刷新 + 主题皮肤选择器 + 设置 */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {isCloudSynced && onRefresh && (
@@ -161,16 +219,18 @@ export const TopBar = memo(function TopBar({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenAdd}
-            aria-label="添加待办"
-            title="添加待办"
-            className="hidden h-8.5 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)] transition-all hover:brightness-105 active:scale-[0.97] md:inline-flex"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.6} />
-            <span>添加待办</span>
-          </button>
+          {activeSection === 'calendar' && (
+            <button
+              type="button"
+              onClick={onOpenAdd}
+              aria-label="添加待办"
+              title="添加待办"
+              className="hidden h-8.5 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)] transition-all hover:brightness-105 active:scale-[0.97] md:inline-flex"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.6} />
+              <span>添加待办</span>
+            </button>
+          )}
 
           {/* 皮肤切换下拉菜单 */}
           <div className="relative" ref={menuRef}>

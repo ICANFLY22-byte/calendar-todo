@@ -9,6 +9,7 @@ import {
   saveRuntimeSupabaseConfig,
 } from '../lib/supabase';
 import { clearCachedCloudTodos } from '../lib/todoRepository';
+import { clearCachedCloudIncome } from '../lib/incomeGoalRepository';
 
 interface CachedUserIdentity {
   id: string;
@@ -220,6 +221,7 @@ export function useAuth() {
     const uid = session?.user?.id ?? cachedUser?.id;
     if (uid) {
       clearCachedCloudTodos(uid);
+      clearCachedCloudIncome(uid);
     }
     setSession(null);
     setCachedUser(null);
@@ -247,6 +249,7 @@ export function useAuth() {
       const prevUid = session?.user?.id ?? cachedUser?.id;
       if (prevUid) {
         clearCachedCloudTodos(prevUid);
+        clearCachedCloudIncome(prevUid);
       }
       setSession(null);
       setCachedUser(null);
@@ -262,6 +265,7 @@ export function useAuth() {
     const uid = session?.user?.id ?? cachedUser?.id;
     if (uid) {
       clearCachedCloudTodos(uid);
+      clearCachedCloudIncome(uid);
     }
     if (client) {
       await client.auth.signOut().catch(() => {});

@@ -90,3 +90,125 @@ begin
     alter publication supabase_realtime add table public.todos;
   end if;
 end $$;
+
+-- ============================================================
+-- 赚钱目标（每日收入与欠缺累计）
+-- ============================================================
+
+create table if not exists public.income_goals (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  title text not null default '每日赚钱目标' check (char_length(trim(title)) > 0),
+  daily_target numeric(12, 2) not null check (daily_target > 0),
+  start_date date not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists set_income_goals_updated_at on public.income_goals;
+create trigger set_income_goals_updated_at
+  before update on public.income_goals
+  for each row
+  execute function public.handle_todos_updated_at();
+
+alter table public.income_goals enable row level security;
+
+drop policy if exists "income_goals_select_own" on public.income_goals;
+create policy "income_goals_select_own"
+  on public.income_goals for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "income_goals_insert_own" on public.income_goals;
+create policy "income_goals_insert_own"
+  on public.income_goals for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "income_goals_update_own" on public.income_goals;
+create policy "income_goals_update_own"
+  on public.income_goals for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "income_goals_delete_own" on public.income_goals;
+create policy "income_goals_delete_own"
+  on public.income_goals for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+alter table public.income_goals replica identity full;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'income_goals'
+  ) then
+    alter publication supabase_realtime add table public.income_goals;
+  end if;
+end $$;
+
+create table if not exists public.income_records (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  date date not null,
+  amount numeric(12, 2) not null check (amount > 0),
+  note text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists income_records_user_date_idx
+  on public.income_records (user_id, date desc, created_at desc);
+
+drop trigger if exists set_income_records_updated_at on public.income_records;
+create trigger set_income_records_updated_at
+  before update on public.income_records
+  for each row
+  execute function public.handle_todos_updated_at();
+
+alter table public.income_records enable row level security;
+
+drop policy if exists "income_records_select_own" on public.income_records;
+create policy "income_records_select_own"
+  on public.income_records for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "income_records_insert_own" on public.income_records;
+create policy "income_records_insert_own"
+  on public.income_records for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "income_records_update_own" on public.income_records;
+create policy "income_records_update_own"
+  on public.income_records for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "income_records_delete_own" on public.income_records;
+create policy "income_records_delete_own"
+  on public.income_records for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+alter table public.income_records replica identity full;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'income_records'
+  ) then
+    alter publication supabase_realtime add table public.income_records;
+  end if;
+end $$;

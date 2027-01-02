@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   CalendarCheck,
@@ -10,6 +10,7 @@ import {
   Plus,
   Repeat,
   StickyNote,
+  Target,
   X,
 } from 'lucide-react';
 import {
@@ -41,8 +42,10 @@ interface MobileCalendarViewProps {
   selectedDate: string;
   selectedItems: CalendarTodoInstance[];
   weekInstancesByDate: Map<string, CalendarTodoInstance[]>;
-  activeTab: 'today' | 'month';
-  onTabChange: (tab: 'today' | 'month') => void;
+  activeTab: 'today' | 'month' | 'goal';
+  onTabChange: (tab: 'today' | 'month' | 'goal') => void;
+  goalPanel?: ReactNode;
+  goalNetIncome?: number | null;
   monthTotal: number;
   monthCompleted: number;
   priorityFilter: 'all' | TodoPriority;
@@ -112,6 +115,8 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   weekInstancesByDate,
   activeTab,
   onTabChange,
+  goalPanel,
+  goalNetIncome = null,
   monthTotal,
   monthCompleted,
   priorityFilter,
@@ -894,7 +899,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
             onSubmit={onQuickAdd}
           />
         </div>
-      ) : (
+      ) : activeTab === 'month' ? (
         /* ==================== TAB 2：全屏月历视图（清爽一目了然） ==================== */
         <div
           key="tab-month"
@@ -1029,6 +1034,14 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               })}
             </div>
           </div>
+        </div>
+      ) : (
+        /* ==================== TAB 3：赚钱目标 ==================== */
+        <div
+          key="tab-goal"
+          className="animate-fade-in flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {goalPanel}
         </div>
       )}
 
@@ -1213,9 +1226,9 @@ export const MobileCalendarView = memo(function MobileCalendarView({
       {/* ==================== 底部毛玻璃导航栏 ==================== */}
       <nav
         aria-label="移动端主导航"
-        className="surface-panel shrink-0 border-t px-4 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))]"
+        className="surface-panel shrink-0 border-t px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))]"
       >
-        <div className="grid grid-cols-3 items-center gap-2">
+        <div className="grid grid-cols-4 items-center gap-1">
           <button
             type="button"
             onClick={() => onTabChange('today')}
@@ -1232,16 +1245,6 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
           <button
             type="button"
-            onClick={() => onOpenCreateModal(selectedDate)}
-            aria-label="新建待办"
-            className="mx-auto inline-flex h-10 cursor-pointer items-center justify-center gap-1 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 text-[13px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(16,185,129,0.65)] transition-transform active:scale-95"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.8} />
-            <span>新建</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => onTabChange('month')}
             aria-current={activeTab === 'month' ? 'page' : undefined}
             className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
@@ -1252,6 +1255,40 @@ export const MobileCalendarView = memo(function MobileCalendarView({
           >
             <CalendarDays className="h-5 w-5" strokeWidth={activeTab === 'month' ? 2.4 : 1.9} />
             <span>月历</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange('goal')}
+            aria-current={activeTab === 'goal' ? 'page' : undefined}
+            className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
+              activeTab === 'goal'
+                ? 'text-emerald-600 dark:text-emerald-300'
+                : 'text-zinc-500 dark:text-slate-400'
+            }`}
+          >
+            <span className="relative inline-flex">
+              <Target className="h-5 w-5" strokeWidth={activeTab === 'goal' ? 2.4 : 1.9} />
+              {goalNetIncome !== null && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute -right-1 -top-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-zinc-900 ${
+                    goalNetIncome < 0 ? 'bg-rose-500' : 'bg-emerald-500'
+                  }`}
+                />
+              )}
+            </span>
+            <span>目标</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenCreateModal(selectedDate)}
+            aria-label="新建待办"
+            className="mx-auto inline-flex h-10 w-full max-w-[82px] cursor-pointer items-center justify-center gap-1 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-2.5 text-[12px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(16,185,129,0.65)] transition-transform active:scale-95"
+          >
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={2.8} />
+            <span>新建</span>
           </button>
         </div>
       </nav>

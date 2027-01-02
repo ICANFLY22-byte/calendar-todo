@@ -140,6 +140,25 @@
     border-color: var(--border-soft);
   }
 
+  .input-base {
+    background-color: var(--surface-muted);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+    outline: none;
+    transition:
+      border-color 0.14s ease,
+      box-shadow 0.14s ease;
+  }
+
+  .input-base::placeholder {
+    color: var(--text-muted);
+  }
+
+  .input-base:focus {
+    border-color: rgb(var(--accent-rgb) / 0.7);
+    box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16);
+  }
+
   /* 隔离每个日历格子的布局/样式重算，提升高频点击与悬停帧率 */
   .cal-cell {
     contain: layout style;

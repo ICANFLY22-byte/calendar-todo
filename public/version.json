@@ -1,8 +1,8 @@
 {
-  "version": "1.11.0",
-  "versionCode": 15,
-  "releaseNotes": "1. 深度内存与性能瘦身：修复 React 核心包打包拆分、按平台懒加载桌面/移动端与弹窗，移动端零下载桌面端代码\n2. 移动端滚动与常驻内存优化：全局拖拽手势改为按需挂卸（平时 0 个 non-passive 监听，恢复 120Hz 原生滚动），关闭弹窗即销毁释放引用\n3. 渲染与 GC 减负：桌面端日历格独立 memo 化、SWR 缓存写入防抖合批、静默刷新无变更零重绘、重复规则与日期格式化缓存、精确跨零点定时器",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.11.0.apk",
+  "version": "1.12.0",
+  "versionCode": 16,
+  "releaseNotes": "1. 新增「赚钱目标」功能：设定每日收入目标（默认负向计入，未赚到的钱自动叠加为欠缺），手动记入每一笔收入并保留完整记录，实时计算「累计收入 + 累计欠缺基准 = 当前净收入」\n2. 新增「收入记录」行内编辑/删除与「每日欠缺账本」（最近 60 天明细与累计曲线）\n3. PC 顶栏与手机底栏升级直达入口并实时展示净收入状态胶囊，支持 Supabase 云端多端实时同步与本地预览模式",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.12.0.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }
