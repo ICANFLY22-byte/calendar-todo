@@ -6,6 +6,7 @@ import {
   formatDayHeading,
   formatMonthTitle,
   getMonthGridDays,
+  getNextMondayKey,
   getWeekStripDays,
   parseDateKey,
 } from '../dateUtils';
@@ -67,5 +68,12 @@ describe('dateUtils', () => {
     expect(strip[4].isToday).toBe(true);
     expect(strip[6].dateKey).toBe('2027-01-03');
     expect(strip[6].isWeekend).toBe(true);
+  });
+
+  it('computes the next Monday accurately across weekdays and weekends', () => {
+    expect(getNextMondayKey('2027-01-04')).toBe('2027-01-11'); // Monday -> +7d
+    expect(getNextMondayKey('2027-01-01')).toBe('2027-01-04'); // Friday -> +3d
+    expect(getNextMondayKey('2027-01-02')).toBe('2027-01-04'); // Saturday -> +2d
+    expect(getNextMondayKey('2027-01-03')).toBe('2027-01-04'); // Sunday -> +1d
   });
 });

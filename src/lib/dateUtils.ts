@@ -56,6 +56,16 @@ export function addDays(dateKey: string, delta: number): string {
 }
 
 /**
+ * 返回指定日期之后的下一个星期一（若本身是周一，则返回 +7 天）
+ */
+export function getNextMondayKey(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  const dow = date.getDay();
+  const delta = dow === 0 ? 1 : 8 - dow;
+  return addDays(dateKey, delta);
+}
+
+/**
  * 生成包含指定日期的「星期一至星期日」单行周历（7 格）
  */
 export function getWeekStripDays(

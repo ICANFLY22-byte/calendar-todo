@@ -1,8 +1,8 @@
 {
-  "version": "1.10.0",
-  "versionCode": 13,
-  "releaseNotes": "1. 新增任务拖拽改期功能：PC 端支持从月历格或左侧聚焦栏直接拖动待办到任意日期，未完成任务一键顺延（悬停翻月按钮自动切月）\n2. 手机端支持按住任务右侧拖动手柄，拖至顶部周历日期松手即改期（悬停 ‹ › 可跨周顺延）\n3. 重复待办拖至新日期自动「跳过当次并在目标日生成单次补做任务」，不影响原重复计划",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.10.0.apk",
+  "version": "1.10.1",
+  "versionCode": 14,
+  "releaseNotes": "1. 全面优化手机端拖拽体验：长按任务卡片任意位置（260ms）即可拖起，保留右侧加大版手柄即时拖拽，不再与返回手势冲突\n2. 新增拇指友好的底部快捷投放栏（明天 / 后天 / 下周一 / 自选日期）：松手即改期，拖到「选日期」弹出迷你月历点选任意日期\n3. 拖拽跟随浮层零闪烁、零列表抖动，顶部自带目标日期气泡反馈，并锁定底层滚动防止误滑",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.10.1.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }

@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   CalendarCheck,
   CalendarDays,
   Check,
@@ -9,6 +10,7 @@ import {
   Plus,
   Repeat,
   StickyNote,
+  X,
 } from 'lucide-react';
 import {
   COLOR_META,
@@ -18,8 +20,11 @@ import {
 } from '../types/todo';
 import {
   addDays,
+  addMonths,
   formatDayHeading,
   formatMonthTitle,
+  getMonthGridDays,
+  getNextMondayKey,
   getWeekStripDays,
   parseDateKey,
   WEEKDAY_HEADERS_SHORT,
@@ -54,6 +59,11 @@ interface MobileCalendarViewProps {
   onMoveTodo: (instance: CalendarTodoInstance, targetDate: string) => void;
 }
 
+const LONG_PRESS_MS = 260;
+const LONG_PRESS_MOVE_SLOP = 8;
+const WEEK_NAV_DWELL_MS = 500;
+const PICK_DATE_ACTION = 'pick-date';
+
 const MOBILE_FILTER_CHIPS: readonly {
   value: 'all' | TodoPriority;
   label: string;
@@ -85,6 +95,11 @@ const MOBILE_FILTER_CHIPS: readonly {
   },
 ];
 
+function formatShortMD(dateKey: string): string {
+  const d = parseDateKey(dateKey);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
 export const MobileCalendarView = memo(function MobileCalendarView({
   days,
   year,
@@ -113,32 +128,334 @@ export const MobileCalendarView = memo(function MobileCalendarView({
   const [touchDrag, setTouchDrag] = useState<{
     instance: CalendarTodoInstance;
     pointerId: number;
+    startX: number;
+    startY: number;
   } | null>(null);
   const [hoverDropDate, setHoverDropDate] = useState<string | null>(null);
+  const [hoverPickDate, setHoverPickDate] = useState(false);
   const [hoverWeekNav, setHoverWeekNav] = useState<'prev' | 'next' | null>(null);
   const [dragWeekOffset, setDragWeekOffset] = useState(0);
+  const [pickDateModal, setPickDateModal] = useState<{
+    instance: CalendarTodoInstance;
+    viewYear: number;
+    viewMonth: number;
+  } | null>(null);
 
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingRef = useRef(false);
+  const activeDragRef = useRef<{ instance: CalendarTodoInstance; pointerId: number } | null>(null);
+  const pendingLongPressRef = useRef<{
+    instance: CalendarTodoInstance;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    timer: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
   const hoverDropDateRef = useRef<string | null>(null);
+  const hoverPickDateRef = useRef(false);
   const weekNavHoverRef = useRef<'prev' | 'next' | null>(null);
   const weekNavTimerRef = useRef<number | null>(null);
+  const onMoveTodoRef = useRef(onMoveTodo);
+  onMoveTodoRef.current = onMoveTodo;
 
-  const clearWeekNavTimer = () => {
+  const vibrate = useCallback((ms: number) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  }, []);
+
+  const clearPendingLongPress = useCallback(() => {
+    if (pendingLongPressRef.current) {
+      window.clearTimeout(pendingLongPressRef.current.timer);
+      pendingLongPressRef.current = null;
+    }
+  }, []);
+
+  const clearWeekNavTimer = useCallback(() => {
     if (weekNavTimerRef.current !== null) {
       window.clearTimeout(weekNavTimerRef.current);
       weekNavTimerRef.current = null;
     }
     weekNavHoverRef.current = null;
     setHoverWeekNav(null);
-  };
+  }, []);
 
+  const clampGhostPos = useCallback((clientX: number, clientY: number) => {
+    const maxW = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const maxH = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const x = Math.min(Math.max(12, Math.round(clientX - 104)), Math.max(12, maxW - 220));
+    const y = Math.min(Math.max(12, Math.round(clientY - 76)), Math.max(12, maxH - 96));
+    return { x, y };
+  }, []);
+
+  const updateGhostPosition = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!ghostRef.current) return;
+      const { x, y } = clampGhostPos(clientX, clientY);
+      ghostRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    },
+    [clampGhostPos]
+  );
+
+  const probeElement = useCallback((clientX: number, clientY: number): HTMLElement | null => {
+    const direct = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    if (
+      direct?.closest('[data-drop-date], [data-drop-action="pick-date"], [data-drop-week-nav]')
+    ) {
+      return direct;
+    }
+    // 向上略微偏移探测，补偿拇指遮挡导致瞄准顶部周历偏下的情况
+    if (clientY > 24) {
+      const above = document.elementFromPoint(clientX, clientY - 22) as HTMLElement | null;
+      if (
+        above?.closest('[data-drop-date], [data-drop-action="pick-date"], [data-drop-week-nav]')
+      ) {
+        return above;
+      }
+    }
+    return direct;
+  }, []);
+
+  const updateHoverTarget = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = probeElement(clientX, clientY);
+      const isPick = Boolean(el?.closest(`[data-drop-action="${PICK_DATE_ACTION}"]`));
+      const nextDropDate = isPick
+        ? null
+        : (el?.closest<HTMLElement>('[data-drop-date]')?.dataset.dropDate ?? null);
+
+      const changedDate = nextDropDate !== hoverDropDateRef.current;
+      const changedPick = isPick !== hoverPickDateRef.current;
+
+      if (changedPick) {
+        hoverPickDateRef.current = isPick;
+        setHoverPickDate(isPick);
+      }
+      if (changedDate) {
+        hoverDropDateRef.current = nextDropDate;
+        setHoverDropDate(nextDropDate);
+      }
+      if (
+        (changedPick && isPick) ||
+        (changedDate &&
+          nextDropDate &&
+          nextDropDate !== activeDragRef.current?.instance.occurrenceDate)
+      ) {
+        vibrate(6);
+      }
+
+      const navBtn = el?.closest<HTMLElement>('[data-drop-week-nav]');
+      const nextNav =
+        navBtn?.dataset.dropWeekNav === 'prev' || navBtn?.dataset.dropWeekNav === 'next'
+          ? navBtn.dataset.dropWeekNav
+          : null;
+
+      if (nextNav !== weekNavHoverRef.current) {
+        clearWeekNavTimer();
+        if (nextNav) {
+          weekNavHoverRef.current = nextNav;
+          setHoverWeekNav(nextNav);
+          weekNavTimerRef.current = window.setTimeout(() => {
+            weekNavTimerRef.current = null;
+            setDragWeekOffset((prev) => prev + (nextNav === 'prev' ? -7 : 7));
+          }, WEEK_NAV_DWELL_MS);
+        }
+      }
+    },
+    [probeElement, clearWeekNavTimer, vibrate]
+  );
+
+  const finishDrag = useCallback(
+    (commit: boolean) => {
+      clearPendingLongPress();
+      const active = activeDragRef.current;
+      if (!active) return;
+
+      const targetDate = hoverDropDateRef.current;
+      const openPicker = hoverPickDateRef.current;
+
+      isDraggingRef.current = false;
+      activeDragRef.current = null;
+      hoverDropDateRef.current = null;
+      hoverPickDateRef.current = false;
+      clearWeekNavTimer();
+      setHoverDropDate(null);
+      setHoverPickDate(false);
+      setTouchDrag(null);
+      setDragWeekOffset(0);
+
+      if (!commit) return;
+
+      if (openPicker) {
+        const d = parseDateKey(active.instance.occurrenceDate);
+        setPickDateModal({
+          instance: active.instance,
+          viewYear: d.getFullYear(),
+          viewMonth: d.getMonth(),
+        });
+      } else if (targetDate && targetDate !== active.instance.occurrenceDate) {
+        onMoveTodoRef.current(active.instance, targetDate);
+      }
+    },
+    [clearPendingLongPress, clearWeekNavTimer]
+  );
+
+  const startDragNow = useCallback(
+    (instance: CalendarTodoInstance, pointerId: number, clientX: number, clientY: number) => {
+      clearPendingLongPress();
+      isDraggingRef.current = true;
+      suppressNextClickRef.current = true;
+      activeDragRef.current = { instance, pointerId };
+      hoverDropDateRef.current = null;
+      hoverPickDateRef.current = false;
+      setHoverDropDate(null);
+      setHoverPickDate(false);
+      setDragWeekOffset(0);
+      setTouchDrag({ instance, pointerId, startX: clientX, startY: clientY });
+      vibrate(18);
+      window.requestAnimationFrame(() => {
+        updateGhostPosition(clientX, clientY);
+        updateHoverTarget(clientX, clientY);
+      });
+    },
+    [clearPendingLongPress, vibrate, updateGhostPosition, updateHoverTarget]
+  );
+
+  // 全局事件监听：支持长按后锁定 Android WebView 滚动，并防止 pointer/touch 双重触发
   useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const pending = pendingLongPressRef.current;
+      if (pending && e.pointerId === pending.pointerId) {
+        pending.curX = e.clientX;
+        pending.curY = e.clientY;
+        const dist = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
+        if (dist > LONG_PRESS_MOVE_SLOP) {
+          clearPendingLongPress();
+        }
+        return;
+      }
+
+      const active = activeDragRef.current;
+      if (active && e.pointerId === active.pointerId) {
+        e.preventDefault();
+        updateGhostPosition(e.clientX, e.clientY);
+        updateHoverTarget(e.clientX, e.clientY);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (isDraggingRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (pendingLongPressRef.current && e.pointerId === pendingLongPressRef.current.pointerId) {
+        clearPendingLongPress();
+      }
+      if (activeDragRef.current && e.pointerId === activeDragRef.current.pointerId) {
+        finishDrag(true);
+      }
+    };
+
+    const handlePointerCancel = (e: PointerEvent) => {
+      if (pendingLongPressRef.current && e.pointerId === pendingLongPressRef.current.pointerId) {
+        clearPendingLongPress();
+      }
+      if (activeDragRef.current && e.pointerId === activeDragRef.current.pointerId) {
+        finishDrag(false);
+      }
+    };
+
+    const handleTouchEnd = () => {
+      if (pendingLongPressRef.current) {
+        clearPendingLongPress();
+      }
+      if (activeDragRef.current) {
+        finishDrag(true);
+      }
+    };
+
+    const handleTouchCancel = () => {
+      if (pendingLongPressRef.current) {
+        clearPendingLongPress();
+      }
+      if (activeDragRef.current) {
+        finishDrag(false);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: false });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('touchend', handleTouchEnd);
+    window.addEventListener('touchcancel', handleTouchCancel);
+
     return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchCancel);
+      clearPendingLongPress();
       if (weekNavTimerRef.current !== null) {
         window.clearTimeout(weekNavTimerRef.current);
       }
     };
-  }, []);
+  }, [clearPendingLongPress, updateGhostPosition, updateHoverTarget, finishDrag]);
+
+  const handleCardPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    instance: CalendarTodoInstance
+  ) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement).closest('button')) return;
+
+    suppressNextClickRef.current = false;
+    clearPendingLongPress();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    const timer = window.setTimeout(() => {
+      const pending = pendingLongPressRef.current;
+      if (!pending || pending.pointerId !== pointerId) return;
+      startDragNow(instance, pointerId, pending.curX, pending.curY);
+    }, LONG_PRESS_MS);
+
+    pendingLongPressRef.current = {
+      instance,
+      pointerId,
+      startX,
+      startY,
+      curX: startX,
+      curY: startY,
+      timer,
+    };
+  };
+
+  const handleCardClick = (instance: CalendarTodoInstance) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    onEditTodo(instance);
+  };
+
+  const handleDragHandlePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    instance: CalendarTodoInstance
+  ) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.preventDefault();
+    startDragNow(instance, e.pointerId, e.clientX, e.clientY);
+  };
 
   const displayedWeekAnchor = useMemo(
     () => (dragWeekOffset === 0 ? selectedDate : addDays(selectedDate, dragWeekOffset)),
@@ -152,105 +469,42 @@ export const MobileCalendarView = memo(function MobileCalendarView({
 
   const selectedDateObj = useMemo(() => parseDateKey(displayedWeekAnchor), [displayedWeekAnchor]);
 
-  const updateGhostPosition = (clientX: number, clientY: number) => {
-    if (!ghostRef.current) return;
-    ghostRef.current.style.transform = `translate3d(${Math.round(clientX - 96)}px, ${Math.round(clientY - 56)}px, 0)`;
-  };
+  // 底部快捷投放栏目标（周五/周六/周日等任意星期都绝不出现重复日期）
+  const quickDropTargets = useMemo(() => {
+    const tomorrow = addDays(selectedDate, 1);
+    const dayAfter = addDays(selectedDate, 2);
+    const rawNextMonday = getNextMondayKey(selectedDate);
+    const isDuplicate = rawNextMonday === tomorrow || rawNextMonday === dayAfter;
+    const thirdKey = isDuplicate ? addDays(selectedDate, 7) : rawNextMonday;
+    const thirdLabel = isDuplicate ? '下周今天' : '下周一';
+    return [
+      { key: tomorrow, label: '明天', sub: formatShortMD(tomorrow) },
+      { key: dayAfter, label: '后天', sub: formatShortMD(dayAfter) },
+      { key: thirdKey, label: thirdLabel, sub: formatShortMD(thirdKey) },
+    ];
+  }, [selectedDate]);
 
-  const resetTouchDrag = () => {
-    clearWeekNavTimer();
-    hoverDropDateRef.current = null;
-    setHoverDropDate(null);
-    setTouchDrag(null);
-    setDragWeekOffset(0);
-  };
+  // 自选日期弹窗网格
+  const pickDateGrid = useMemo(() => {
+    if (!pickDateModal) return [];
+    return getMonthGridDays(pickDateModal.viewYear, pickDateModal.viewMonth, todayKey);
+  }, [pickDateModal, todayKey]);
 
-  const handleDragHandlePointerDown = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    instance: CalendarTodoInstance
-  ) => {
-    e.stopPropagation();
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // 忽略不支持 pointer capture 的环境
-    }
-    hoverDropDateRef.current = null;
-    setHoverDropDate(null);
-    setDragWeekOffset(0);
-    setTouchDrag({ instance, pointerId: e.pointerId });
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(10);
-    }
-    window.requestAnimationFrame(() => updateGhostPosition(e.clientX, e.clientY));
-  };
-
-  const handleDragHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
-    e.preventDefault();
-    updateGhostPosition(e.clientX, e.clientY);
-
-    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    const dropDayBtn = el?.closest<HTMLElement>('[data-drop-date]');
-    const nextDropDate = dropDayBtn?.dataset.dropDate ?? null;
-
-    if (nextDropDate !== hoverDropDateRef.current) {
-      hoverDropDateRef.current = nextDropDate;
-      setHoverDropDate(nextDropDate);
-    }
-
-    const navBtn = el?.closest<HTMLElement>('[data-drop-week-nav]');
-    const nextNav =
-      navBtn?.dataset.dropWeekNav === 'prev' || navBtn?.dataset.dropWeekNav === 'next'
-        ? navBtn.dataset.dropWeekNav
-        : null;
-
-    if (nextNav !== weekNavHoverRef.current) {
-      clearWeekNavTimer();
-      if (nextNav) {
-        weekNavHoverRef.current = nextNav;
-        setHoverWeekNav(nextNav);
-        weekNavTimerRef.current = window.setTimeout(() => {
-          weekNavTimerRef.current = null;
-          setDragWeekOffset((prev) => prev + (nextNav === 'prev' ? -7 : 7));
-        }, 550);
-      }
-    }
-  };
-
-  const handleDragHandlePointerUp = (
-    e: React.PointerEvent<HTMLButtonElement>,
-    instance: CalendarTodoInstance
-  ) => {
-    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // 忽略已释放的 capture
-    }
-    const targetDate = hoverDropDateRef.current;
-    resetTouchDrag();
-    if (targetDate && targetDate !== instance.occurrenceDate) {
-      onMoveTodo(instance, targetDate);
-    }
-  };
-
-  const handleDragHandlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!touchDrag || e.pointerId !== touchDrag.pointerId) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // 忽略已释放的 capture
-    }
-    resetTouchDrag();
-  };
   const completedCount = selectedItems.filter((item) => item.completed).length;
   const dayPct =
     selectedItems.length > 0 ? Math.round((completedCount / selectedItems.length) * 100) : 0;
   const monthPct = monthTotal > 0 ? Math.round((monthCompleted / monthTotal) * 100) : 0;
   const rowCount = Math.ceil(days.length / 7);
   const isSelectedToday = selectedDate === todayKey;
+
+  const ghostBadgeText = useMemo(() => {
+    if (!touchDrag) return '';
+    if (hoverPickDate) return '→ 自选日期';
+    if (hoverDropDate && hoverDropDate !== touchDrag.instance.occurrenceDate) {
+      return `→ 移至 ${formatDayHeading(hoverDropDate)}`;
+    }
+    return '拖到上方日期或下方快捷区';
+  }, [touchDrag, hoverPickDate, hoverDropDate]);
 
   const renderFilterPills = () => (
     <div
@@ -345,6 +599,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 const isSelected = day.dateKey === selectedDate;
                 const isDropHover =
                   touchDrag !== null &&
+                  !hoverPickDate &&
                   hoverDropDate === day.dateKey &&
                   day.dateKey !== touchDrag.instance.occurrenceDate;
                 const dots = items.slice(0, 3);
@@ -357,7 +612,7 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                     onClick={() => onSelectDate(day.dateKey)}
                     className={`flex cursor-pointer flex-col items-center rounded-xl py-1.5 transition-all ${
                       isDropHover
-                        ? 'scale-105 bg-emerald-500/25 ring-2 ring-emerald-500 dark:bg-emerald-500/30'
+                        ? 'scale-[1.06] bg-emerald-500/25 ring-2 ring-emerald-500 dark:bg-emerald-500/30'
                         : isSelected
                           ? 'bg-emerald-500/16 ring-1 ring-emerald-500/55 dark:bg-emerald-500/22'
                           : 'active:bg-black/5 dark:active:bg-white/[0.06]'
@@ -408,14 +663,6 @@ export const MobileCalendarView = memo(function MobileCalendarView({
               })}
             </div>
           </div>
-
-          {touchDrag && (
-            <div className="animate-fade-in mx-3 mt-2 shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-center text-[12px] font-semibold text-emerald-700 dark:text-emerald-200">
-              {hoverDropDate && hoverDropDate !== touchDrag.instance.occurrenceDate
-                ? `松手移至 ${formatDayHeading(hoverDropDate)}`
-                : '拖到上方日期松手即可改期（悬停 ‹ › 切换周）'}
-            </div>
-          )}
 
           {/* 当日标题 + 筛选 + 进度 */}
           <div className="shrink-0 px-3.5 pb-2 pt-3.5">
@@ -470,7 +717,6 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 const { todo, completed, isRecurring } = instance;
                 const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
                 const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
-
                 const isBeingTouchDragged =
                   touchDrag?.instance.instanceKey === instance.instanceKey;
 
@@ -479,16 +725,18 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                     key={instance.instanceKey}
                     role="button"
                     tabIndex={0}
-                    onClick={() => onEditTodo(instance)}
+                    onPointerDown={(e) => handleCardPointerDown(e, instance)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onClick={() => handleCardClick(instance)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         onEditTodo(instance);
                       }
                     }}
-                    className={`flex cursor-pointer items-start gap-2 rounded-2xl border px-3.5 py-3 shadow-xs transition-all active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                    className={`flex cursor-pointer select-none items-start gap-2 rounded-2xl border py-3 pl-3.5 pr-2 shadow-xs transition-all [-webkit-touch-callout:none] active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                       completed ? meta.pillCompletedClass : meta.pillClass
-                    } ${isBeingTouchDragged ? 'scale-[0.98] opacity-40' : ''}`}
+                    } ${isBeingTouchDragged ? 'scale-[0.97] opacity-35' : ''}`}
                   >
                     <button
                       type="button"
@@ -552,13 +800,10 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                     <button
                       type="button"
                       aria-label="拖动修改日期"
-                      title="按住拖动到上方日期改期"
+                      title="按住拖动即可改期（也可长按卡片任意处拖动）"
                       onClick={(e) => e.stopPropagation()}
                       onPointerDown={(e) => handleDragHandlePointerDown(e, instance)}
-                      onPointerMove={handleDragHandlePointerMove}
-                      onPointerUp={(e) => handleDragHandlePointerUp(e, instance)}
-                      onPointerCancel={handleDragHandlePointerCancel}
-                      className="flex h-9 w-8 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl opacity-50 transition-opacity active:cursor-grabbing active:bg-black/5 active:opacity-100 dark:active:bg-white/[0.08]"
+                      className="flex h-10 w-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl opacity-55 transition-opacity active:cursor-grabbing active:bg-black/5 active:opacity-100 dark:active:bg-white/[0.08]"
                     >
                       <GripVertical className="h-4 w-4" />
                     </button>
@@ -715,17 +960,181 @@ export const MobileCalendarView = memo(function MobileCalendarView({
         </div>
       )}
 
-      {/* ==================== 移动端拖拽跟随浮层 ==================== */}
+      {/* ==================== 移动端拖拽跟随浮层（帧 1 精确落位 + 边缘防裁切 + 目标气泡） ==================== */}
+      {touchDrag && (() => {
+        const initPos = clampGhostPos(touchDrag.startX, touchDrag.startY);
+        return (
+          <div
+            ref={ghostRef}
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${initPos.x}px, ${initPos.y}px, 0)`,
+            }}
+            className="pointer-events-none fixed left-0 top-0 z-50 w-52"
+          >
+            <div className="mb-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-lg">
+              <ArrowRight className="h-3 w-3 shrink-0" />
+              <span className="truncate">{ghostBadgeText}</span>
+            </div>
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold shadow-2xl ${
+                (COLOR_META[touchDrag.instance.todo.color] ?? COLOR_META.emerald).pillClass
+              }`}
+            >
+              <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              <span className="truncate">{touchDrag.instance.todo.title}</span>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ==================== 拖拽时覆盖底栏的拇指快捷投放区（零布局抖动） ==================== */}
       {touchDrag && (
         <div
-          ref={ghostRef}
-          aria-hidden="true"
-          className={`pointer-events-none fixed left-0 top-0 z-50 flex w-48 items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold shadow-2xl ${
-            (COLOR_META[touchDrag.instance.todo.color] ?? COLOR_META.emerald).pillClass
-          }`}
+          role="region"
+          aria-label="快捷改期投放区"
+          className="surface-panel animate-fade-in fixed inset-x-0 bottom-0 z-40 border-t border-emerald-500/35 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.45)]"
         >
-          <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-70" />
-          <span className="truncate">{touchDrag.instance.todo.title}</span>
+          <div className="grid grid-cols-4 gap-2">
+            {quickDropTargets.map((target) => {
+              const isHover = !hoverPickDate && hoverDropDate === target.key;
+              return (
+                <div
+                  key={target.key}
+                  data-drop-date={target.key}
+                  className={`flex h-16 flex-col items-center justify-center rounded-2xl border text-center transition-all ${
+                    isHover
+                      ? 'scale-[1.04] border-emerald-500 bg-emerald-500/25 text-emerald-700 ring-2 ring-emerald-500 dark:text-emerald-200'
+                      : 'surface-muted border-soft text-zinc-700 dark:text-slate-200'
+                  }`}
+                >
+                  <span className="text-[12px] font-bold leading-tight">{target.label}</span>
+                  <span className="mt-0.5 text-[11px] font-medium tabular-nums opacity-75">
+                    {target.sub}
+                  </span>
+                </div>
+              );
+            })}
+
+            <div
+              data-drop-action={PICK_DATE_ACTION}
+              className={`flex h-16 flex-col items-center justify-center gap-0.5 rounded-2xl border text-center transition-all ${
+                hoverPickDate
+                  ? 'scale-[1.04] border-emerald-500 bg-emerald-500/25 text-emerald-700 ring-2 ring-emerald-500 dark:text-emerald-200'
+                  : 'surface-muted border-soft text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              <CalendarDays className="h-4.5 w-4.5" />
+              <span className="text-[12px] font-bold leading-tight">选日期</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 「选日期」迷你月历底部弹层 ==================== */}
+      {pickDateModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
+          onClick={() => setPickDateModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择目标日期"
+            onClick={(e) => e.stopPropagation()}
+            className="surface-elevated animate-modal-in w-full max-w-md rounded-t-3xl border px-4 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-bold text-zinc-900 dark:text-white">移至指定日期</h3>
+                <p className="truncate text-[12px] text-zinc-500 dark:text-slate-400">
+                  {pickDateModal.instance.todo.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickDateModal(null)}
+                aria-label="关闭"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-500 hover:bg-black/5 dark:text-slate-400 dark:hover:bg-white/[0.08]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[14px] font-bold text-zinc-800 dark:text-slate-100">
+                {formatMonthTitle(pickDateModal.viewYear, pickDateModal.viewMonth)}
+              </span>
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-soft p-0.5">
+                <button
+                  type="button"
+                  aria-label="上个月"
+                  onClick={() =>
+                    setPickDateModal((prev) => {
+                      if (!prev) return null;
+                      const next = addMonths(prev.viewYear, prev.viewMonth, -1);
+                      return { ...prev, viewYear: next.year, viewMonth: next.month };
+                    })
+                  }
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="下个月"
+                  onClick={() =>
+                    setPickDateModal((prev) => {
+                      if (!prev) return null;
+                      const next = addMonths(prev.viewYear, prev.viewMonth, 1);
+                      return { ...prev, viewYear: next.year, viewMonth: next.month };
+                    })
+                  }
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-600 active:bg-black/5 dark:text-slate-300 dark:active:bg-white/[0.08]"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-zinc-400 dark:text-slate-500">
+              {WEEKDAY_HEADERS_SHORT.map((w) => (
+                <div key={w} className="py-1">
+                  {w}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1">
+              {pickDateGrid.map((day) => {
+                const isSource = day.dateKey === pickDateModal.instance.occurrenceDate;
+                return (
+                  <button
+                    key={day.dateKey}
+                    type="button"
+                    disabled={isSource}
+                    onClick={() => {
+                      const target = day.dateKey;
+                      const inst = pickDateModal.instance;
+                      setPickDateModal(null);
+                      onMoveTodo(inst, target);
+                    }}
+                    className={`flex h-10 cursor-pointer items-center justify-center rounded-xl text-[13px] font-semibold tabular-nums transition-colors ${
+                      isSource
+                        ? 'cursor-not-allowed bg-emerald-500/20 text-emerald-700 ring-1 ring-emerald-500/50 dark:text-emerald-200'
+                        : day.isToday
+                          ? 'bg-emerald-500/12 text-emerald-600 active:bg-emerald-500/25 dark:text-emerald-300'
+                          : day.isCurrentMonth
+                            ? 'text-zinc-800 active:bg-black/10 dark:text-slate-100 dark:active:bg-white/[0.12]'
+                            : 'text-zinc-400/70 active:bg-black/5 dark:text-slate-600'
+                    }`}
+                  >
+                    {day.dayNumber}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
