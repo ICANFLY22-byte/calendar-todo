@@ -76,6 +76,9 @@ function areTodoListsEqual(a: TodoItem[], b: TodoItem[]): boolean {
       x.note !== y.note ||
       x.repeatType !== y.repeatType ||
       x.repeatEndDate !== y.repeatEndDate ||
+      x.startTime !== y.startTime ||
+      x.endTime !== y.endTime ||
+      x.reminderMinutes !== y.reminderMinutes ||
       !areStringArraysEqual(x.completedDates, y.completedDates) ||
       !areStringArraysEqual(x.excludedDates, y.excludedDates)
     ) {
@@ -437,6 +440,7 @@ export function useTodos({
       const capturedScope = scopeVersionRef.current;
       const now = new Date().toISOString();
       const repeatType = input.repeatType ?? 'none';
+      const normalizedStartTime = input.startTime || null;
       const optimistic: TodoItem = {
         id,
         userId: userId ?? 'local-user',
@@ -450,6 +454,9 @@ export function useTodos({
         repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),
         completedDates: [],
         excludedDates: [],
+        startTime: normalizedStartTime,
+        endTime: normalizedStartTime ? (input.endTime || null) : null,
+        reminderMinutes: normalizedStartTime ? (input.reminderMinutes ?? null) : null,
         createdAt: now,
         updatedAt: now,
       };
@@ -512,6 +519,20 @@ export function useTodos({
 
       if (previousItem) {
         const nextRepeatType = resolvedPatch.repeatType ?? previousItem.repeatType;
+        const nextStartTime =
+          resolvedPatch.startTime !== undefined
+            ? resolvedPatch.startTime || null
+            : previousItem.startTime;
+        const nextEndTime = nextStartTime
+          ? resolvedPatch.endTime !== undefined
+            ? resolvedPatch.endTime || null
+            : previousItem.endTime
+          : null;
+        const nextReminderMinutes = nextStartTime
+          ? resolvedPatch.reminderMinutes !== undefined
+            ? resolvedPatch.reminderMinutes
+            : previousItem.reminderMinutes
+          : null;
         const nextItem: TodoItem = {
           ...previousItem,
           ...resolvedPatch,
@@ -525,6 +546,9 @@ export function useTodos({
               : resolvedPatch.repeatEndDate !== undefined
                 ? resolvedPatch.repeatEndDate || null
                 : previousItem.repeatEndDate,
+          startTime: nextStartTime,
+          endTime: nextEndTime,
+          reminderMinutes: nextReminderMinutes,
           updatedAt: new Date().toISOString(),
         };
         setTodosImmediate((prev) => replaceTodoPreservingOrder(prev, nextItem));
@@ -619,6 +643,9 @@ export function useTodos({
           priority: current.priority,
           note: current.note,
           repeatType: 'none',
+          startTime: current.startTime,
+          endTime: current.endTime,
+          reminderMinutes: current.reminderMinutes,
         }),
       ]);
       callbacksRef.current.onSuccess?.(`已将当次重复待办移至 ${heading}`);

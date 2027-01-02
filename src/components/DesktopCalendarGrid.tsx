@@ -3,6 +3,7 @@ import { Check, GripVertical, Plus, Repeat } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { WEEKDAY_HEADERS, type CalendarDay } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { formatReminderLabel, formatTimeRange } from '../lib/timeSlot';
 
 interface DesktopCalendarGridProps {
   days: CalendarDay[];
@@ -148,8 +149,12 @@ const DesktopDayCell = memo(function DesktopDayCell({
           const repeatLabel = isRecurring
             ? formatRepeatSummary(todo.repeatType, todo.date, todo.repeatEndDate)
             : '';
+          const timeRangeText = formatTimeRange(todo.startTime, todo.endTime);
           const tooltip = [
             todo.title,
+            timeRangeText
+              ? `时间：${timeRangeText}${todo.reminderMinutes !== null ? `（${formatReminderLabel(todo.reminderMinutes)}）` : ''}`
+              : '',
             todo.priority !== 'none' ? `优先级：${priorityMeta.label}` : '',
             isRecurring ? `重复：${repeatLabel}` : '',
             todo.note ? `备注：${todo.note}` : '',
@@ -206,6 +211,12 @@ const DesktopDayCell = memo(function DesktopDayCell({
               >
                 {completed && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
               </button>
+
+              {todo.startTime && (
+                <span className="shrink-0 font-mono text-[9px] font-semibold opacity-75 tabular-nums">
+                  {todo.startTime}
+                </span>
+              )}
 
               {todo.priority !== 'none' && (
                 <span

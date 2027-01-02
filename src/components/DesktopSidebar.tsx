@@ -1,7 +1,9 @@
 import { memo } from 'react';
 import {
+  Bell,
   CalendarCheck,
   Check,
+  Clock,
   Flag,
   GripVertical,
   Plus,
@@ -17,6 +19,7 @@ import {
 } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { formatReminderLabel, formatTimeRange, isTimeSlotActiveNow } from '../lib/timeSlot';
 import { QuickAddBar } from './QuickAddBar';
 
 interface DesktopSidebarProps {
@@ -239,6 +242,10 @@ export const DesktopSidebar = memo(function DesktopSidebar({
               const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
 
               const isBeingDragged = draggingInstance?.instanceKey === instance.instanceKey;
+              const timeRangeText = formatTimeRange(todo.startTime, todo.endTime);
+              const isActiveNow =
+                !completed &&
+                isTimeSlotActiveNow(instance.occurrenceDate, todo.startTime, todo.endTime);
 
               return (
                 <div
@@ -290,8 +297,29 @@ export const DesktopSidebar = memo(function DesktopSidebar({
                     >
                       {todo.title}
                     </p>
-                    {(todo.priority !== 'none' || isRecurring || todo.note) && (
+                    {(timeRangeText || todo.priority !== 'none' || isRecurring || todo.note) && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
+                        {timeRangeText && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-black/6 px-1.5 py-[1px] text-[10px] font-semibold tabular-nums dark:bg-white/[0.09]">
+                            <Clock className="h-2.5 w-2.5 shrink-0" />
+                            <span>{timeRangeText}</span>
+                          </span>
+                        )}
+                        {todo.startTime && todo.reminderMinutes !== null && (
+                          <span
+                            title={`提醒：${formatReminderLabel(todo.reminderMinutes)}`}
+                            className="inline-flex items-center gap-0.5 rounded bg-black/5 px-1.5 py-[1px] text-[10px] dark:bg-white/[0.07]"
+                          >
+                            <Bell className="h-2.5 w-2.5 shrink-0" />
+                            <span>{formatReminderLabel(todo.reminderMinutes)}</span>
+                          </span>
+                        )}
+                        {isActiveNow && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                            进行中
+                          </span>
+                        )}
                         {todo.priority !== 'none' && (
                           <span
                             className={`inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-semibold leading-none ${priorityMeta.badgeClass}`}

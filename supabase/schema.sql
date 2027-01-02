@@ -17,8 +17,12 @@ create table if not exists public.todos (
   repeat_end_date date null,
   completed_dates text[] not null default '{}',
   excluded_dates text[] not null default '{}',
+  start_time text null check (start_time is null or start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  end_time text null check (end_time is null or end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  reminder_minutes integer null check (reminder_minutes is null or (start_time is not null and reminder_minutes >= 0 and reminder_minutes <= 1440)),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint todos_time_range_order_chk check (end_time is null or (start_time is not null and end_time > start_time))
 );
 
 create index if not exists todos_user_date_idx

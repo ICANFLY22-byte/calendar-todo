@@ -201,6 +201,16 @@ export function expandTodosForRange(
     if (a.occurrenceDate !== b.occurrenceDate) {
       return a.occurrenceDate < b.occurrenceDate ? -1 : 1;
     }
+    const aStart = a.todo.startTime;
+    const bStart = b.todo.startTime;
+    if (aStart !== null && bStart === null) return -1;
+    if (aStart === null && bStart !== null) return 1;
+    if (aStart !== null && bStart !== null) {
+      if (aStart !== bStart) return aStart < bStart ? -1 : 1;
+      const aEnd = a.todo.endTime ?? '';
+      const bEnd = b.todo.endTime ?? '';
+      if (aEnd !== bEnd) return aEnd < bEnd ? -1 : 1;
+    }
     const prioDiff = PRIORITY_RANK[a.todo.priority] - PRIORITY_RANK[b.todo.priority];
     if (prioDiff !== 0) {
       return prioDiff;

@@ -1,8 +1,8 @@
 {
-  "version": "1.12.0",
-  "versionCode": 16,
-  "releaseNotes": "1. 新增「赚钱目标」功能：设定每日收入目标（默认负向计入，未赚到的钱自动叠加为欠缺），手动记入每一笔收入并保留完整记录，实时计算「累计收入 + 累计欠缺基准 = 当前净收入」\n2. 新增「收入记录」行内编辑/删除与「每日欠缺账本」（最近 60 天明细与累计曲线）\n3. PC 顶栏与手机底栏升级直达入口并实时展示净收入状态胶囊，支持 Supabase 云端多端实时同步与本地预览模式",
-  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.12.0.apk",
+  "version": "1.13.0",
+  "versionCode": 17,
+  "releaseNotes": "1. 新增任务「时间段与提醒」功能：支持自由选择开始/结束时间段（含全天/上午/下午/晚上/近1小时快捷预设及 +30分/+1小时/+2小时 时长按钮），并在当日计划中按时间顺序自动排列\n2. 新增跨平台通知提醒：支持准点/提前5分/15分/30分/1小时提醒，Android 端通过原生系统闹钟支持后台与锁屏提醒，PC 网页/PWA 支持系统通知与应用内横幅提醒（含测试通知）\n3. 新增当前时段「进行中」状态脉冲标签，云端多端实时同步时间段与提醒设置",
+  "downloadUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/download/latest/daiban-todo-v1.13.0.apk",
   "releasePageUrl": "https://github.com/ICANFLY22-byte/calendar-todo/releases/latest",
   "forceUpdate": false
 }

@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CalendarDays, Check, Flag, Repeat, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
+import {
+  Bell,
+  CalendarDays,
+  Check,
+  Clock,
+  Flag,
+  Repeat,
+  Sparkles,
+  StickyNote,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   COLOR_META,
   COLOR_ORDER,
   PRIORITY_META,
   PRIORITY_ORDER,
+  REMINDER_OPTIONS,
   REPEAT_OPTIONS,
+  TIME_SLOT_PRESETS,
   type CalendarTodoInstance,
   type CreateTodoInput,
   type RepeatType,
@@ -15,12 +28,16 @@ import {
   type UpdateTodoInput,
 } from '../types/todo';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { addMinutesToTime, getNextSlotSuggestion } from '../lib/timeSlot';
+import type { NotificationPermissionState } from '../lib/notifications';
 
 interface TodoModalProps {
   open: boolean;
   mode: 'create' | 'edit';
   initialDate: string;
   instance?: CalendarTodoInstance | null;
+  notificationPermission?: NotificationPermissionState;
+  onRequestNotificationPermission?: () => Promise<NotificationPermissionState>;
   onClose: () => void;
   onCreate: (input: CreateTodoInput) => Promise<unknown>;
   onUpdate: (
@@ -36,6 +53,8 @@ export function TodoModal({
   mode,
   initialDate,
   instance,
+  notificationPermission = 'unsupported',
+  onRequestNotificationPermission,
   onClose,
   onCreate,
   onUpdate,
@@ -52,6 +71,9 @@ export function TodoModal({
   const [note, setNote] = useState('');
   const [repeatType, setRepeatType] = useState<RepeatType>('none');
   const [repeatEndDate, setRepeatEndDate] = useState('');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [reminderMinutes, setReminderMinutes] = useState<number | null>(null);
   const [completed, setCompleted] = useState(false);
   const [confirmDeleteSeries, setConfirmDeleteSeries] = useState(false);
   const [error, setError] = useState('');
@@ -75,6 +97,9 @@ export function TodoModal({
       setNote(currentInstance.todo.note);
       setRepeatType(currentInstance.todo.repeatType);
       setRepeatEndDate(currentInstance.todo.repeatEndDate ?? '');
+      setStartTime(currentInstance.todo.startTime ?? '');
+      setEndTime(currentInstance.todo.endTime ?? '');
+      setReminderMinutes(currentInstance.todo.reminderMinutes ?? null);
       setCompleted(currentInstance.completed);
     } else {
       setTitle('');
@@ -84,6 +109,9 @@ export function TodoModal({
       setNote('');
       setRepeatType('none');
       setRepeatEndDate('');
+      setStartTime('');
+      setEndTime('');
+      setReminderMinutes(null);
       setCompleted(false);
     }
   }, [open, mode, instanceTodoId, occurrenceDate, initialDate]);
@@ -117,6 +145,18 @@ export function TodoModal({
       setError('重复截止日期不能早于开始日期');
       return;
     }
+    if (endTime && !startTime) {
+      setError('请先选择开始时间');
+      return;
+    }
+    if (startTime && endTime && endTime <= startTime) {
+      setError('结束时间必须晚于开始时间');
+      return;
+    }
+
+    const normalizedStart = startTime || null;
+    const normalizedEnd = normalizedStart && endTime ? endTime : null;
+    const normalizedReminder = normalizedStart ? reminderMinutes : null;
 
     // 0ms 乐观关闭弹窗，写入后台无感同步（失败自动回滚并 Toast 提示）
     if (mode === 'edit' && todo && instance) {
@@ -128,6 +168,9 @@ export function TodoModal({
         note,
         repeatType,
         repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
+        startTime: normalizedStart,
+        endTime: normalizedEnd,
+        reminderMinutes: normalizedReminder,
       };
 
       if (repeatType === 'none') {
@@ -163,6 +206,9 @@ export function TodoModal({
         note,
         repeatType,
         repeatEndDate: repeatType === 'none' ? null : (repeatEndDate || null),
+        startTime: normalizedStart,
+        endTime: normalizedEnd,
+        reminderMinutes: normalizedReminder,
       }).catch(() => {});
     }
   };
@@ -303,6 +349,214 @@ export function TodoModal({
                 })}
               </div>
             </div>
+          </div>
+
+          {/* 时间段与提醒 */}
+          <div className="surface-muted space-y-2.5 rounded-xl border border-soft p-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-600 dark:text-slate-300">
+                <Clock className="h-3.5 w-3.5 opacity-75" />
+                <span>时间段与提醒</span>
+              </label>
+              <span className="text-[11px] text-zinc-400 dark:text-slate-500">
+                {startTime ? '可按时间段通知提醒' : '全天任务'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                aria-pressed={!startTime}
+                onClick={() => {
+                  setStartTime('');
+                  setEndTime('');
+                  setReminderMinutes(null);
+                  setError('');
+                }}
+                className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-all ${
+                  !startTime
+                    ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-700 shadow-2xs dark:text-emerald-200'
+                    : 'border-soft bg-white/50 text-zinc-600 hover:bg-black/5 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-slate-200'
+                }`}
+              >
+                全天
+              </button>
+              {TIME_SLOT_PRESETS.map((preset) => {
+                const active = startTime === preset.startTime && endTime === preset.endTime;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      const wasUntimed = !startTime;
+                      setStartTime(preset.startTime);
+                      setEndTime(preset.endTime);
+                      if (wasUntimed) setReminderMinutes(0);
+                      setError('');
+                    }}
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-all ${
+                      active
+                        ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-700 shadow-2xs dark:text-emerald-200'
+                        : 'border-soft bg-white/50 text-zinc-600 hover:bg-black/5 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  const slot = getNextSlotSuggestion();
+                  const wasUntimed = !startTime;
+                  setStartTime(slot.startTime);
+                  setEndTime(slot.endTime);
+                  if (wasUntimed) setReminderMinutes(0);
+                  setError('');
+                }}
+                className="cursor-pointer rounded-lg border border-soft bg-white/50 px-2.5 py-1 text-[12px] font-medium text-emerald-700 transition-all hover:bg-emerald-500/12 dark:bg-white/[0.04] dark:text-emerald-300 dark:hover:bg-emerald-500/16"
+              >
+                近1小时
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="todo-modal-start-time-input"
+                  className="mb-1 block text-[11px] text-zinc-500 dark:text-slate-400"
+                >
+                  开始时间
+                </label>
+                <input
+                  id="todo-modal-start-time-input"
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    const wasUntimed = !startTime;
+                    setStartTime(nextStart);
+                    if (!nextStart) {
+                      setEndTime('');
+                      setReminderMinutes(null);
+                    } else if (wasUntimed) {
+                      setReminderMinutes(0);
+                    }
+                    setError('');
+                  }}
+                  className="w-full rounded-lg border border-soft bg-white/80 px-2.5 py-1.5 text-[13px] tabular-nums text-zinc-900 focus:border-emerald-500 focus:outline-none dark:bg-black/30 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="todo-modal-end-time-input"
+                  className="mb-1 block text-[11px] text-zinc-500 dark:text-slate-400"
+                >
+                  结束时间（可选）
+                </label>
+                <input
+                  id="todo-modal-end-time-input"
+                  type="time"
+                  value={endTime}
+                  disabled={!startTime}
+                  onChange={(e) => {
+                    setEndTime(e.target.value);
+                    setError('');
+                  }}
+                  className="w-full rounded-lg border border-soft bg-white/80 px-2.5 py-1.5 text-[13px] tabular-nums text-zinc-900 focus:border-emerald-500 focus:outline-none disabled:opacity-45 dark:bg-black/30 dark:text-white"
+                />
+              </div>
+            </div>
+
+            {startTime && (
+              <div className="animate-fade-in space-y-2.5 border-t border-soft pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: '+30分', delta: 30 },
+                    { label: '+1小时', delta: 60 },
+                    { label: '+2小时', delta: 120 },
+                  ].map((dur) => (
+                    <button
+                      key={dur.delta}
+                      type="button"
+                      onClick={() => {
+                        const computed = addMinutesToTime(startTime, dur.delta);
+                        if (computed) {
+                          setEndTime(computed);
+                          setError('');
+                        }
+                      }}
+                      className="cursor-pointer rounded-md border border-soft bg-white/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-zinc-600 hover:bg-black/5 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
+                    >
+                      {dur.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartTime('');
+                      setEndTime('');
+                      setReminderMinutes(null);
+                      setError('');
+                    }}
+                    className="ml-auto cursor-pointer text-[11px] font-medium text-zinc-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                  >
+                    清除时间
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-500 dark:text-slate-400">
+                    <Bell className="h-3 w-3" />
+                    <span>通知提醒</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REMINDER_OPTIONS.map((opt) => {
+                      const active = reminderMinutes === opt.value;
+                      return (
+                        <button
+                          key={String(opt.value)}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setReminderMinutes(opt.value)}
+                          className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-medium transition-all ${
+                            active
+                              ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-700 shadow-2xs dark:text-emerald-200'
+                              : 'border-soft bg-white/50 text-zinc-600 hover:bg-black/5 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          {opt.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {reminderMinutes !== null &&
+                  notificationPermission !== 'granted' &&
+                  notificationPermission !== 'unsupported' &&
+                  onRequestNotificationPermission && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+                      <span>
+                        {notificationPermission === 'denied'
+                          ? '通知权限已被禁用，请在系统/浏览器设置开启'
+                          : '尚未授权系统通知，开启后可弹窗提醒'}
+                      </span>
+                      {notificationPermission !== 'denied' && (
+                        <button
+                          type="button"
+                          onClick={() => void onRequestNotificationPermission()}
+                          className="shrink-0 cursor-pointer rounded-md bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
+                        >
+                          开启通知权限
+                        </button>
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
           </div>
 
           {/* 优先级（带圆点指示灯） */}

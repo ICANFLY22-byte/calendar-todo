@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Bell,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -13,6 +14,7 @@ import {
 import type { SupabaseConfig } from '../types/todo';
 import { testSupabaseConnection } from '../lib/supabase';
 import { getLocalTodosReadOnly } from '../lib/todoRepository';
+import type { NotificationPermissionState } from '../lib/notifications';
 import {
   CURRENT_APP_VERSION,
   CURRENT_APP_VERSION_CODE,
@@ -29,6 +31,9 @@ interface CloudSettingsModalProps {
   checkingUpdate: boolean;
   updateMessage: string | null;
   pwaNeedRefresh?: boolean;
+  notificationPermission?: NotificationPermissionState;
+  onRequestNotificationPermission?: () => Promise<NotificationPermissionState>;
+  onSendTestNotification?: () => Promise<void>;
   onApplyPwaUpdate?: () => void;
   onCheckUpdate: () => void;
   onOpenUpdate: () => void;
@@ -50,6 +55,9 @@ export function CloudSettingsModal({
   checkingUpdate,
   updateMessage,
   pwaNeedRefresh = false,
+  notificationPermission = 'unsupported',
+  onRequestNotificationPermission,
+  onSendTestNotification,
   onApplyPwaUpdate,
   onCheckUpdate,
   onOpenUpdate,
@@ -344,6 +352,71 @@ export function CloudSettingsModal({
               </button>
             </div>
           )}
+
+          {/* 时间段通知提醒 */}
+          <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-[#2b2b32] dark:bg-[#151518]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <p className="text-[13px] font-semibold text-zinc-900 dark:text-[#ececef]">
+                    时间段通知提醒
+                  </p>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      notificationPermission === 'granted'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : notificationPermission === 'denied'
+                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          : notificationPermission === 'default'
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : 'bg-zinc-200/80 text-zinc-600 dark:bg-[#25252c] dark:text-[#a1a1aa]'
+                    }`}
+                  >
+                    {notificationPermission === 'granted'
+                      ? '已开启'
+                      : notificationPermission === 'denied'
+                        ? '已拒绝'
+                        : notificationPermission === 'default'
+                          ? '未授权'
+                          : '暂不支持'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-[#8e8e93]">
+                  {isNativeAndroid
+                    ? 'Android 客户端支持后台与锁屏准点提醒；如被省电策略拦截，请允许应用「通知」与「闹钟与提醒」。'
+                    : 'PC 网页版 / PWA 在保持窗口打开或最小化时可准点弹出系统通知与应用内提醒横幅。'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {notificationPermission !== 'granted' &&
+                notificationPermission !== 'unsupported' &&
+                notificationPermission !== 'denied' &&
+                onRequestNotificationPermission && (
+                  <button
+                    type="button"
+                    onClick={() => void onRequestNotificationPermission()}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-[12px] font-medium text-white hover:bg-emerald-500"
+                  >
+                    <Bell className="h-3.5 w-3.5" />
+                    <span>开启通知权限</span>
+                  </button>
+                )}
+
+              {onSendTestNotification && (
+                <button
+                  type="button"
+                  onClick={() => void onSendTestNotification()}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-[#303038] dark:bg-[#1d1d22] dark:text-[#d4d4d8] dark:hover:bg-[#27272e]"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>发送测试通知</span>
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* 应用版本与远程升级 */}
           <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-[#2b2b32] dark:bg-[#151518]">

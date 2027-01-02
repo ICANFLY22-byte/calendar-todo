@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { Loader2 } from 'lucide-react';
+import { Bell, Loader2, X } from 'lucide-react';
 import type { CalendarTodoInstance, TodoPriority } from './types/todo';
 import {
   addMonths,
@@ -21,6 +21,7 @@ import { useTheme } from './hooks/useTheme';
 import { useAuth } from './hooks/useAuth';
 import { useTodos } from './hooks/useTodos';
 import { useIncomeGoal } from './hooks/useIncomeGoal';
+import { useTodoReminders } from './hooks/useTodoReminders';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useIsDesktopLg, useIsMobile } from './hooks/useIsMobile';
 import { TopBar } from './components/TopBar';
@@ -328,6 +329,45 @@ export default function App() {
         : { year: nextYear, month: nextMonth }
     );
   }, []);
+
+  const reminders = useTodoReminders({
+    todos: todosState.todos,
+    todayKey,
+    enabled: todosEnabled,
+    onSelectDate: handleSelectDate,
+    onError: handleError,
+    onSuccess: handleSuccess,
+  });
+
+  const handleCompleteActiveAlert = useCallback(() => {
+    const alert = reminders.activeAlert;
+    if (!alert) return;
+    if (alert.todoId) {
+      const target = todosState.todos.find((t) => t.id === alert.todoId);
+      if (target) {
+        const isRecurring = target.repeatType !== 'none';
+        void todosState.toggleTodo({
+          todo: target,
+          instanceKey: `${target.id}::${alert.occurrenceDate}`,
+          occurrenceDate: alert.occurrenceDate,
+          completed: isRecurring ? target.completedDates.includes(alert.occurrenceDate) : target.completed,
+          isRecurring,
+        });
+      }
+    }
+    reminders.dismissAlert();
+  }, [reminders.activeAlert, reminders.dismissAlert, todosState.todos, todosState.toggleTodo]);
+
+  const handleViewActiveAlert = useCallback(() => {
+    const alert = reminders.activeAlert;
+    if (!alert) return;
+    if (alert.occurrenceDate) {
+      handleSelectDate(alert.occurrenceDate);
+    }
+    setActiveSection('calendar');
+    setMobileActiveTab('today');
+    reminders.dismissAlert();
+  }, [reminders.activeAlert, reminders.dismissAlert, handleSelectDate]);
 
   const handleSelectDateNoSwitch = useCallback((dateKey: string) => {
     setSelectedDate(dateKey);
@@ -752,6 +792,8 @@ export default function App() {
             mode={todoModal.mode}
             initialDate={todoModal.dateKey}
             instance={liveTodoModalInstance}
+            notificationPermission={reminders.permission}
+            onRequestNotificationPermission={reminders.requestPermission}
             onClose={handleCloseTodoModal}
             onCreate={todosState.addTodo}
             onUpdate={todosState.editTodo}
@@ -786,6 +828,9 @@ export default function App() {
             checkingUpdate={appUpdate.checking}
             updateMessage={appUpdate.checkMessage}
             pwaNeedRefresh={pwaNeedRefresh}
+            notificationPermission={reminders.permission}
+            onRequestNotificationPermission={reminders.requestPermission}
+            onSendTestNotification={reminders.triggerTestNotification}
             onApplyPwaUpdate={handleApplyPwa}
             onCheckUpdate={handleCheckUpdateManual}
             onOpenUpdate={appUpdate.openUpdateModal}
@@ -808,6 +853,63 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {reminders.activeAlert && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed inset-x-3 top-16 z-[65] flex justify-center md:inset-x-auto md:right-5 md:top-16"
+        >
+          <div className="surface-elevated animate-fade-in w-full max-w-sm rounded-2xl border border-emerald-500/45 p-3.5 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.55)]">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                <Bell className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-bold text-zinc-900 dark:text-white">
+                  {reminders.activeAlert.title}
+                </p>
+                <p className="mt-0.5 text-[12px] text-zinc-600 dark:text-slate-300">
+                  {reminders.activeAlert.body}
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  {reminders.activeAlert.todoId && (
+                    <button
+                      type="button"
+                      onClick={handleCompleteActiveAlert}
+                      className="cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                    >
+                      标为完成
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleViewActiveAlert}
+                    className="cursor-pointer rounded-lg border border-soft bg-white/60 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-black/5 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.1]"
+                  >
+                    查看
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reminders.dismissAlert}
+                    className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-slate-400 dark:hover:text-white"
+                  >
+                    知道了
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="关闭提醒"
+                onClick={reminders.dismissAlert}
+                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-400 hover:bg-black/5 hover:text-zinc-700 dark:hover:bg-white/[0.08] dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!appUpdate.isNativeAndroid && pwaNeedRefresh && (
         <div

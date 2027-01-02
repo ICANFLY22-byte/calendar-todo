@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import { Check, Repeat, X } from 'lucide-react';
+import { Bell, Check, Repeat, X } from 'lucide-react';
 import { COLOR_META, PRIORITY_META, type CalendarTodoInstance } from '../types/todo';
 import { formatDayHeading } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { formatReminderLabel, formatTimeRange } from '../lib/timeSlot';
 import { QuickAddBar } from './QuickAddBar';
 
 interface DayDetailModalProps {
@@ -83,6 +84,7 @@ export function DayDetailModal({
               const { todo, completed, isRecurring } = instance;
               const meta = COLOR_META[todo.color] ?? COLOR_META.emerald;
               const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
+              const timeRangeText = formatTimeRange(todo.startTime, todo.endTime);
               return (
                 <div
                   key={instance.instanceKey}
@@ -112,6 +114,11 @@ export function DayDetailModal({
                   >
                     {completed && <Check className="h-3 w-3" strokeWidth={3} />}
                   </button>
+                  {timeRangeText && (
+                    <span className="shrink-0 rounded bg-black/6 px-1.5 py-[1px] font-mono text-[10px] font-semibold leading-none tabular-nums dark:bg-white/[0.09]">
+                      {timeRangeText}
+                    </span>
+                  )}
                   {todo.priority !== 'none' && (
                     <span
                       className={`shrink-0 rounded-[3px] border px-1 py-[1px] text-[10px] font-semibold leading-none ${priorityMeta.badgeClass}`}
@@ -126,6 +133,12 @@ export function DayDetailModal({
                   >
                     {todo.title}
                   </span>
+                  {todo.startTime && todo.reminderMinutes !== null && (
+                    <Bell
+                      aria-label={formatReminderLabel(todo.reminderMinutes)}
+                      className="h-3.5 w-3.5 shrink-0 opacity-75"
+                    />
+                  )}
                   {isRecurring && (
                     <Repeat
                       title={formatRepeatSummary(

@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
+  Bell,
   CalendarCheck,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   GripVertical,
   Plus,
   Repeat,
@@ -32,6 +34,7 @@ import {
   type CalendarDay,
 } from '../lib/dateUtils';
 import { formatRepeatSummary } from '../lib/recurrence';
+import { formatReminderLabel, formatTimeRange, isTimeSlotActiveNow } from '../lib/timeSlot';
 import { QuickAddBar } from './QuickAddBar';
 
 interface MobileCalendarViewProps {
@@ -796,6 +799,10 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                 const priorityMeta = PRIORITY_META[todo.priority] ?? PRIORITY_META.none;
                 const isBeingTouchDragged =
                   touchDrag?.instance.instanceKey === instance.instanceKey;
+                const timeRangeText = formatTimeRange(todo.startTime, todo.endTime);
+                const isActiveNow =
+                  !completed &&
+                  isTimeSlotActiveNow(instance.occurrenceDate, todo.startTime, todo.endTime);
 
                 return (
                   <div
@@ -842,8 +849,26 @@ export const MobileCalendarView = memo(function MobileCalendarView({
                         {todo.title}
                       </p>
 
-                      {(todo.priority !== 'none' || isRecurring) && (
+                      {(timeRangeText || todo.priority !== 'none' || isRecurring) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {timeRangeText && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-black/6 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums dark:bg-white/[0.09]">
+                              <Clock className="h-2.5 w-2.5 shrink-0" />
+                              <span>{timeRangeText}</span>
+                            </span>
+                          )}
+                          {todo.startTime && todo.reminderMinutes !== null && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] font-medium leading-none dark:bg-white/[0.08]">
+                              <Bell className="h-2.5 w-2.5 shrink-0" />
+                              <span>{formatReminderLabel(todo.reminderMinutes)}</span>
+                            </span>
+                          )}
+                          {isActiveNow && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-300">
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                              进行中
+                            </span>
+                          )}
                           {todo.priority !== 'none' && (
                             <span
                               className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${priorityMeta.badgeClass}`}

@@ -9,6 +9,7 @@ import type {
 } from '../types/todo';
 import { getTodayKey } from './dateUtils';
 import { isTodoRelevantToRange } from './recurrence';
+import { coerceTimeFields, normalizeTimeFields } from './timeSlot';
 import { getSupabaseClient } from './supabase';
 
 export const LOCAL_TODOS_STORAGE_KEY = 'caltodo_local_todos';
@@ -76,6 +77,9 @@ interface DbTodoRow {
   repeat_end_date?: string | null;
   completed_dates?: string[] | null;
   excluded_dates?: string[] | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  reminder_minutes?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -95,6 +99,7 @@ function normalizeStringArray(value: unknown): string[] {
 
 function normalizeTodoItem(raw: Partial<TodoItem> & { id: string; title: string; date: string }): TodoItem {
   const now = new Date().toISOString();
+  const timeFields = coerceTimeFields(raw.startTime, raw.endTime, raw.reminderMinutes);
   return {
     id: raw.id,
     userId: raw.userId ?? LOCAL_USER_ID,
@@ -108,12 +113,16 @@ function normalizeTodoItem(raw: Partial<TodoItem> & { id: string; title: string;
     repeatEndDate: raw.repeatEndDate ?? null,
     completedDates: normalizeStringArray(raw.completedDates),
     excludedDates: normalizeStringArray(raw.excludedDates),
+    startTime: timeFields.startTime,
+    endTime: timeFields.endTime,
+    reminderMinutes: timeFields.reminderMinutes,
     createdAt: raw.createdAt ?? now,
     updatedAt: raw.updatedAt ?? now,
   };
 }
 
 function mapRowToTodo(row: DbTodoRow): TodoItem {
+  const timeFields = coerceTimeFields(row.start_time, row.end_time, row.reminder_minutes);
   return {
     id: row.id,
     userId: row.user_id,
@@ -127,6 +136,9 @@ function mapRowToTodo(row: DbTodoRow): TodoItem {
     repeatEndDate: row.repeat_end_date ?? null,
     completedDates: normalizeStringArray(row.completed_dates),
     excludedDates: normalizeStringArray(row.excluded_dates),
+    startTime: timeFields.startTime,
+    endTime: timeFields.endTime,
+    reminderMinutes: timeFields.reminderMinutes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -168,6 +180,9 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       repeatEndDate: null,
       completedDates: [],
       excludedDates: [],
+      startTime: null,
+      endTime: null,
+      reminderMinutes: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -184,6 +199,9 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       repeatEndDate: null,
       completedDates: [],
       excludedDates: [],
+      startTime: null,
+      endTime: null,
+      reminderMinutes: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -200,6 +218,9 @@ function createSeedTodos(todayKey: string = getTodayKey()): TodoItem[] {
       repeatEndDate: null,
       completedDates: [],
       excludedDates: [],
+      startTime: null,
+      endTime: null,
+      reminderMinutes: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -266,6 +287,7 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
     throw new Error('待办内容不能为空');
   }
   const repeatType = normalizeRepeatType(input.repeatType);
+  const timeFields = normalizeTimeFields(input.startTime, input.endTime, input.reminderMinutes);
   const now = new Date().toISOString();
   const next: TodoItem = {
     id: input.id ?? generateTodoId(),
@@ -280,6 +302,9 @@ export function createLocalTodo(input: CreateTodoInput): TodoItem {
     repeatEndDate: repeatType === 'none' ? null : (input.repeatEndDate || null),
     completedDates: [],
     excludedDates: [],
+    startTime: timeFields.startTime,
+    endTime: timeFields.endTime,
+    reminderMinutes: timeFields.reminderMinutes,
     createdAt: now,
     updatedAt: now,
   };
@@ -298,6 +323,28 @@ export function updateLocalTodo(id: string, patch: UpdateTodoInput): TodoItem {
   const current = all[index];
   const nextRepeatType =
     patch.repeatType !== undefined ? normalizeRepeatType(patch.repeatType) : current.repeatType;
+  const timeFields =
+    patch.startTime !== undefined ||
+    patch.endTime !== undefined ||
+    patch.reminderMinutes !== undefined
+      ? normalizeTimeFields(
+          patch.startTime !== undefined ? patch.startTime : current.startTime,
+          patch.startTime === null
+            ? null
+            : patch.endTime !== undefined
+              ? patch.endTime
+              : current.endTime,
+          patch.startTime === null
+            ? null
+            : patch.reminderMinutes !== undefined
+              ? patch.reminderMinutes
+              : current.reminderMinutes
+        )
+      : {
+          startTime: current.startTime,
+          endTime: current.endTime,
+          reminderMinutes: current.reminderMinutes,
+        };
   const updated: TodoItem = {
     ...current,
     ...patch,
@@ -319,6 +366,9 @@ export function updateLocalTodo(id: string, patch: UpdateTodoInput): TodoItem {
       patch.excludedDates !== undefined
         ? normalizeStringArray(patch.excludedDates)
         : current.excludedDates,
+    startTime: timeFields.startTime,
+    endTime: timeFields.endTime,
+    reminderMinutes: timeFields.reminderMinutes,
     updatedAt: new Date().toISOString(),
   };
   if (!updated.title) {
@@ -423,6 +473,7 @@ export async function createTodo(
     throw new Error('待办内容不能为空');
   }
   const repeatType = normalizeRepeatType(input.repeatType);
+  const timeFields = normalizeTimeFields(input.startTime, input.endTime, input.reminderMinutes);
 
   const { data, error } = await client
     .from('todos')
@@ -438,6 +489,9 @@ export async function createTodo(
       repeat_end_date: repeatType === 'none' ? null : (input.repeatEndDate || null),
       completed_dates: [],
       excluded_dates: [],
+      start_time: timeFields.startTime,
+      end_time: timeFields.endTime,
+      reminder_minutes: timeFields.reminderMinutes,
     })
     .select()
     .single();
@@ -487,6 +541,33 @@ export async function updateTodo(
   }
   if (patch.excludedDates !== undefined) {
     payload.excluded_dates = normalizeStringArray(patch.excludedDates);
+  }
+  if (
+    patch.startTime !== undefined ||
+    patch.endTime !== undefined ||
+    patch.reminderMinutes !== undefined
+  ) {
+    if (patch.startTime === null) {
+      payload.start_time = null;
+      payload.end_time = null;
+      payload.reminder_minutes = null;
+    } else if (patch.startTime !== undefined) {
+      const timeFields = normalizeTimeFields(
+        patch.startTime,
+        patch.endTime,
+        patch.reminderMinutes
+      );
+      payload.start_time = timeFields.startTime;
+      if (patch.endTime !== undefined) payload.end_time = timeFields.endTime;
+      if (patch.reminderMinutes !== undefined) {
+        payload.reminder_minutes = timeFields.reminderMinutes;
+      }
+    } else {
+      if (patch.endTime !== undefined) payload.end_time = patch.endTime || null;
+      if (patch.reminderMinutes !== undefined) {
+        payload.reminder_minutes = patch.reminderMinutes ?? null;
+      }
+    }
   }
 
   const { data, error } = await client
@@ -541,6 +622,9 @@ export async function importLocalTodosToCloud(userId: string): Promise<number> {
     repeat_end_date: item.repeatEndDate,
     completed_dates: item.completedDates,
     excluded_dates: item.excludedDates,
+    start_time: item.startTime,
+    end_time: item.endTime,
+    reminder_minutes: item.reminderMinutes,
   }));
 
   const { error } = await client.from('todos').insert(rows);

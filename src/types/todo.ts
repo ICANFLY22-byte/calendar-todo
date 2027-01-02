@@ -67,6 +67,30 @@ export const REPEAT_OPTIONS: readonly { value: RepeatType; label: string; shortL
   { value: 'monthly', label: '每月', shortLabel: '每月' },
 ];
 
+export const REMINDER_OPTIONS: readonly {
+  value: number | null;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { value: null, label: '不提醒', shortLabel: '不提醒' },
+  { value: 0, label: '准点提醒', shortLabel: '准点' },
+  { value: 5, label: '提前 5 分钟', shortLabel: '提前5分' },
+  { value: 15, label: '提前 15 分钟', shortLabel: '提前15分' },
+  { value: 30, label: '提前 30 分钟', shortLabel: '提前30分' },
+  { value: 60, label: '提前 1 小时', shortLabel: '提前1小时' },
+];
+
+export const TIME_SLOT_PRESETS: readonly {
+  id: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+}[] = [
+  { id: 'morning', label: '上午', startTime: '09:00', endTime: '11:30' },
+  { id: 'afternoon', label: '下午', startTime: '14:00', endTime: '17:00' },
+  { id: 'evening', label: '晚上', startTime: '19:30', endTime: '21:30' },
+];
+
 export interface TodoItem {
   id: string;
   userId: string;
@@ -80,6 +104,9 @@ export interface TodoItem {
   repeatEndDate: string | null; // YYYY-MM-DD 或 null 表示永久重复
   completedDates: string[]; // 重复任务已完成的具体日期列表
   excludedDates: string[]; // 重复任务被「仅删当天」跳过的日期列表
+  startTime: string | null; // HH:mm（本地时区，null 表示全天任务）
+  endTime: string | null; // HH:mm（须晚于 startTime，可为 null）
+  reminderMinutes: number | null; // 提前提醒分钟数（0=准点，null=不提醒）
   createdAt: string;
   updatedAt: string;
 }
@@ -101,6 +128,9 @@ export interface CreateTodoInput {
   note?: string;
   repeatType?: RepeatType;
   repeatEndDate?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  reminderMinutes?: number | null;
 }
 
 export interface UpdateTodoInput {
@@ -114,6 +144,9 @@ export interface UpdateTodoInput {
   repeatEndDate?: string | null;
   completedDates?: string[];
   excludedDates?: string[];
+  startTime?: string | null;
+  endTime?: string | null;
+  reminderMinutes?: number | null;
 }
 
 export type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
